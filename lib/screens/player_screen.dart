@@ -14,6 +14,7 @@ import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/song_artwork.dart';
+import '../widgets/synced_lyrics_sheet.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -129,83 +130,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _openLyricsSheet(BuildContext ctx, Song song) {
-    final playerProv = ctx.read<PlayerProvider>();
-    showModalBottomSheet<void>(
-      context: ctx,
-      backgroundColor: const Color(0xFF140C1F),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.65,
-        maxChildSize: 0.9,
-        expand: false,
-        builder: (context, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                song.name,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              Text(
-                song.singers ?? song.primaryArtists ?? 'Lyrics',
-                style: const TextStyle(fontSize: 13, color: Colors.white60),
-              ),
-              const Divider(color: Colors.white12, height: 24),
-              Expanded(
-                child: FutureBuilder<String?>(
-                  future: playerProv.fetchLyricsForCurrent(),
-                  builder: (context, snap) {
-                    if (snap.connectionState == ConnectionState.waiting &&
-                        (song.lyrics == null || song.lyrics!.isEmpty)) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final text = snap.data ?? song.lyrics;
-                    if (text == null || text.trim().isEmpty) {
-                      return const Center(
-                        child: Text(
-                          'Lyrics not available for this song.',
-                          style: TextStyle(color: Colors.white60),
-                        ),
-                      );
-                    }
-                    return SingleChildScrollView(
-                      controller: scrollCtrl,
-                      child: Text(
-                        text,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          height: 1.65,
-                          color: Colors.white,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    showSyncedLyricsSheet(ctx, song);
   }
 
   String buildSongDescription(Song s) {

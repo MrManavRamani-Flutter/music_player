@@ -108,6 +108,29 @@ class AudioRouteService {
 
   StreamSubscription<void>? _devicesSub;
   bool _initialized = false;
+  bool earCareLimiterEnabled = true;
+  double earSafeCap = 0.70;
+
+  void updateEarCareSettings({required bool enabled, required double maxCap}) {
+    earCareLimiterEnabled = enabled;
+    earSafeCap = maxCap.clamp(0.45, 1.0);
+    if (enabled &&
+        (routeNotifier.value.isBluetoothConnected ||
+            routeNotifier.value.isHeadphonesConnected) &&
+        volumeNotifier.value > earSafeCap) {
+      setSystemVolume(earSafeCap);
+    }
+  }
+
+  Future<void> applyAndroidSoftEq(int? sessionId, bool enabled) async {
+    if (sessionId == null || sessionId <= 0) return;
+    try {
+      await _channel.invokeMethod<bool>('applySoftEq', {
+        'sessionId': sessionId,
+        'enabled': enabled,
+      });
+    } catch (_) {}
+  }
 
   Future<void> init() async {
     if (_initialized) return;
@@ -115,17 +138,21 @@ class AudioRouteService {
 
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onRouteChanged' && call.arguments is Map) {
-        routeNotifier.value = AudioRouteInfo.fromMap(
+        final info = AudioRouteInfo.fromMap(
           call.arguments as Map<dynamic, dynamic>,
         );
+        routeNotifier.value = info;
+        if (earCareLimiterEnabled &&
+            (info.isBluetoothConnected || info.isHeadphonesConnected) &&
+            volumeNotifier.value > earSafeCap) {
+          unawaited(setSystemVolume(earSafeCap));
+        }
       } else if (call.method == 'onCallStateChanged' &&
           call.arguments is String) {
         _callStateController.add(call.arguments as String);
       } else if (call.method == 'onVolumeChanged' && call.arguments is num) {
-        volumeNotifier.value = (call.arguments as num).toDouble().clamp(
-          0.0,
-          1.0,
-        );
+        final vol = (call.arguments as num).toDouble().clamp(0.0, 1.0);
+        volumeNotifier.value = vol;
       }
     });
 
@@ -160,7 +187,13 @@ class AudioRouteService {
   }
 
   Future<double> setSystemVolume(double volume) async {
-    final clamped = volume.clamp(0.0, 1.0);
+    double clamped = volume.clamp(0.0, 1.0);
+    if (earCareLimiterEnabled &&
+        (routeNotifier.value.isBluetoothConnected ||
+            routeNotifier.value.isHeadphonesConnected) &&
+        clamped > earSafeCap) {
+      clamped = earSafeCap;
+    }
     volumeNotifier.value = clamped;
     try {
       final v = await _channel.invokeMethod<double>('setVolume', {

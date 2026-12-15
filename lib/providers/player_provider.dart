@@ -8,7 +8,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 
 import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
-import '../core/download_service.dart';
+import '../core/lyrics_service.dart';
 import '../model/song.dart';
 import 'library_provider.dart';
 
@@ -16,6 +16,10 @@ class PlayerProvider extends ChangeNotifier {
   final AudioPlayer _player = AudioPlayer();
   LibraryProvider? _library;
   String preferredQualityToken = '320';
+  bool earCareEnabled = true;
+  bool smoothFadeIn = true;
+  Timer? _fadeTimer;
+  int? _lastAndroidSessionId;
 
   final List<Song> _queue = [];
   int _index = -1;
@@ -43,9 +47,61 @@ class PlayerProvider extends ChangeNotifier {
 
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<int?>? _currentIndexSub;
+  StreamSubscription<int?>? _androidSessionSub;
   StreamSubscription<void>? _becomingNoisySub;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   StreamSubscription<String>? _callStateSub;
+
+  double get _targetPlaybackGain => earCareEnabled ? 0.78 : 1.0;
+
+  void updateEarCareSettings({
+    required bool earCare,
+    required bool fadeIn,
+    required double maxCap,
+  }) {
+    earCareEnabled = earCare;
+    smoothFadeIn = fadeIn;
+    AudioRouteService.instance.updateEarCareSettings(
+      enabled: earCare,
+      maxCap: maxCap,
+    );
+    if (_fadeTimer == null || !(_fadeTimer?.isActive ?? false)) {
+      unawaited(_player.setVolume(_targetPlaybackGain));
+    }
+    if (_lastAndroidSessionId != null) {
+      unawaited(
+        AudioRouteService.instance.applyAndroidSoftEq(
+          _lastAndroidSessionId,
+          earCareEnabled,
+        ),
+      );
+    }
+  }
+
+  Future<void> _playWithSoftFade() async {
+    _fadeTimer?.cancel();
+    final target = _targetPlaybackGain;
+    if (!smoothFadeIn) {
+      await _player.setVolume(target);
+      await _player.play();
+      return;
+    }
+
+    await _player.setVolume(0.08);
+    await _player.play();
+    const steps = 8;
+    int step = 0;
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 105), (t) {
+      step++;
+      if (!_player.playing || step >= steps) {
+        t.cancel();
+        unawaited(_player.setVolume(target));
+        return;
+      }
+      final v = 0.08 + ((target - 0.08) * (step / steps));
+      unawaited(_player.setVolume(v));
+    });
+  }
 
   PlayerProvider({LibraryProvider? library}) {
     _library = library;
@@ -68,11 +124,22 @@ class PlayerProvider extends ChangeNotifier {
         await _ensureQueueHasNext();
         if (_index < _queue.length - 1 && _player.hasNext) {
           await _player.seekToNext();
-          await _player.play();
+          await _playWithSoftFade();
         }
       }
       notifyListeners();
     });
+
+    if (Platform.isAndroid) {
+      _androidSessionSub = _player.androidAudioSessionIdStream.listen((sid) {
+        if (sid != null && sid > 0) {
+          _lastAndroidSessionId = sid;
+          unawaited(
+            AudioRouteService.instance.applyAndroidSoftEq(sid, earCareEnabled),
+          );
+        }
+      });
+    }
   }
 
   Future<void> _initSessionAndCallListeners() async {
@@ -142,7 +209,7 @@ class PlayerProvider extends ChangeNotifier {
       final session = await AudioSession.instance;
       await session.setActive(true);
       await _reapplyOutputRouteIfSpeaker();
-      await _player.play();
+      await _playWithSoftFade();
       notifyListeners();
     } catch (e) {
       debugPrint('Auto-resume after call failed: $e');
@@ -218,6 +285,7 @@ class PlayerProvider extends ChangeNotifier {
       unawaited(_library?.recordPlay(cur));
     }
     unawaited(_reapplyOutputRouteIfSpeaker());
+    unawaited(fetchLyricsForCurrent());
     if (!cur.isLocal && _index >= _queue.length - 2) {
       unawaited(_ensureQueueHasNext());
     }
@@ -278,7 +346,7 @@ class PlayerProvider extends ChangeNotifier {
       await _player.setAudioSources(sources, initialIndex: _index);
       await _reapplyOutputRouteIfSpeaker();
       if (play) {
-        await _player.play();
+        await _playWithSoftFade();
         _onActiveTrackChanged();
       }
     } catch (e) {
@@ -362,7 +430,7 @@ class PlayerProvider extends ChangeNotifier {
       await session.setActive(true);
       await _player.seek(Duration.zero, index: idx);
       await _reapplyOutputRouteIfSpeaker();
-      await _player.play();
+      await _playWithSoftFade();
       _onActiveTrackChanged();
     } catch (e) {
       debugPrint('playAtIndex error: $e');
@@ -436,7 +504,7 @@ class PlayerProvider extends ChangeNotifier {
       final session = await AudioSession.instance;
       await session.setActive(true);
       await _reapplyOutputRouteIfSpeaker();
-      await _player.play();
+      await _playWithSoftFade();
     }
     notifyListeners();
   }
@@ -562,9 +630,8 @@ class PlayerProvider extends ChangeNotifier {
     final cur = current;
     if (cur == null) return null;
     if (cur.lyrics != null && cur.lyrics!.isNotEmpty) return cur.lyrics;
-    if (cur.id.isEmpty) return null;
 
-    final fetched = await DownloadService.fetchCleanLyrics(cur.id);
+    final fetched = await LyricsService.instance.resolveLyricsForSong(cur);
     if (fetched != null && fetched.isNotEmpty) {
       if (_index >= 0 && _index < _queue.length && _queue[_index].id == cur.id) {
         _queue[_index] = _queue[_index].copyWith(
@@ -580,8 +647,10 @@ class PlayerProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _fadeTimer?.cancel();
     _playerStateSub?.cancel();
     _currentIndexSub?.cancel();
+    _androidSessionSub?.cancel();
     _becomingNoisySub?.cancel();
     _interruptionSub?.cancel();
     _callStateSub?.cancel();

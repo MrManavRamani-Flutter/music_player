@@ -241,6 +241,75 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                   const Divider(color: Colors.white12, height: 1),
+                  SwitchListTile(
+                    secondary: Icon(
+                      Icons.hearing_rounded,
+                      color: theme.earCareEnabled
+                          ? Colors.greenAccent
+                          : Colors.white54,
+                    ),
+                    title: const Text('Ear Care & Soft Sound Mode'),
+                    subtitle: const Text(
+                      'Softens harsh peaks & protects ears on AirPods / Earbuds',
+                      style: TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                    value: theme.earCareEnabled,
+                    onChanged: theme.setEarCareEnabled,
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  SwitchListTile(
+                    secondary: Icon(
+                      Icons.waves_rounded,
+                      color: theme.preset.primary,
+                    ),
+                    title: const Text('Smooth Soft Fade-In'),
+                    subtitle: const Text(
+                      'Gently ramps volume up instead of sudden loud starts',
+                      style: TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                    value: theme.smoothFadeIn,
+                    onChanged: theme.setSmoothFadeIn,
+                  ),
+                  if (theme.earCareEnabled) ...[
+                    const Divider(color: Colors.white12, height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Safe Max Earbud Volume Cap',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                '${(theme.earSafeMaxVolume * 100).round()}%',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.greenAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            value: theme.earSafeMaxVolume,
+                            min: 0.45,
+                            max: 1.0,
+                            divisions: 11,
+                            activeColor: Colors.greenAccent,
+                            onChanged: theme.setEarSafeMaxVolume,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const Divider(color: Colors.white12, height: 1),
                   ValueListenableBuilder<AudioRouteInfo>(
                     valueListenable: AudioRouteService.instance.routeNotifier,
                     builder: (_, route, _) => ListTile(

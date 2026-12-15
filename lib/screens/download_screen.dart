@@ -8,6 +8,7 @@ import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/song_artwork.dart';
+import '../widgets/synced_lyrics_sheet.dart';
 import 'player_screen.dart';
 
 class DownloadScreen extends StatelessWidget {
@@ -140,65 +141,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
   }
 
   void _showOfflineLyrics(Song song) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF140C1F),
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        maxChildSize: 0.9,
-        expand: false,
-        builder: (ctx, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                song.name,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              if ((song.singers ?? song.primaryArtists) != null)
-                Text(
-                  song.singers ?? song.primaryArtists!,
-                  style: const TextStyle(fontSize: 13, color: Colors.white60),
-                ),
-              const Divider(color: Colors.white12, height: 24),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scrollCtrl,
-                  child: Text(
-                    song.lyrics ?? 'No lyrics stored for this track.',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    showSyncedLyricsSheet(context, song);
   }
 
   @override

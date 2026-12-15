@@ -48,8 +48,10 @@
 - **Zero Re-Downloads & API Load Reduction**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`), skipping redundant downloads and `getSongById` calls.
 - **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.
 
-### 4. Pro Audio Player, Hardware Buds & Call Handling
+### 4. Pro Audio Player, Auto Synced Lyrics, Ear Care & Call Handling
 - **Full-Queue Hardware Controls**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds double/triple-tap **Next / Previous**, Lock-Screen artwork, and real-time **System Volume Slider** (`MPVolumeView` / `AudioManager`).
+- **Auto Synced Lyrics (`Original` • `Hinglish` • `Hindi` • `English`)**: `LyricsService` automatically fetches time-synced LRC karaoke lyrics (`LRCLIB` + JioSaavn fallback) for the playing track, transliterates/translates into **Hinglish**, **Hindi**, or **English** using the `translator` package while keeping LRC timestamps intact, and highlights + auto-scrolls the live sung line with tap-to-seek (`SyncedLyricsSheet`).
+- **Ear Care & Soft Sound Mode**: Protects hearing during extended headphone/earbud sessions with a gentle warm gain curve (`0.78`), **840ms smooth soft fade-in** on play/resume, automatic headphone **safe max volume cap** (`70%` default, adjustable `45%–100%` in Settings), and an Android hardware `Equalizer` softening harsh `>= 3.5 kHz` highs by `-4 dB`.
 - **Multi-Device Audio Output Picker (`AudioOutputSheet`)**: Lists all connected devices (*Phone Speaker*, *AirPods*, *Bluetooth Buds*, *Wired Headphones*, *iOS AirPlay Picker*) so you can route playback to a specific device or use Auto mode.
 - **Smart Call Handling**: Uses iOS CallKit (`CXCallObserver`) + `AudioSession` interruptions to **auto-pause** on incoming/outgoing calls and **auto-resume** when the call ends—staying paused if you manually stopped music before answering.
 
@@ -79,6 +81,7 @@ lib/
 │   ├── api_service.dart              # Dio client, 1-based endpoints, retries & ApiProgress
 │   ├── audio_route_service.dart      # Multi-device output, volume sync & call stream
 │   ├── download_service.dart         # Permanent .mp3 + thumb + lyrics catalog manager
+│   ├── lyrics_service.dart           # Auto LRCLIB synced lyrics + Hindi/Hinglish/English
 │   ├── permission_service.dart       # Post-startup & just-in-time permissions
 │   └── result.dart                   # Type-safe Result<T> wrapper
 ├── data/
@@ -101,9 +104,11 @@ lib/
 │   └── settings_screen.dart          # Themes, AMOLED toggle, auto-download & cache settings
 └── widgets/
     ├── audio_output_sheet.dart       # Multi-device output switcher & volume slider
+    ├── neon_pulse_loader.dart        # Custom waveform Neon Pulse loading animation
     ├── playlists_hub_view.dart       # 2-column visual playlist & artist grid
     ├── song_artwork.dart             # Offline-first local thumbnail / CachedNetworkImage
-    └── song_tile.dart                # Numbered neon track card with progress & actions
+    ├── song_tile.dart                # Numbered neon track card with progress & actions
+    └── synced_lyrics_sheet.dart      # Live karaoke LRC viewer (Hinglish/Hindi/English)
 ```
 
 ---

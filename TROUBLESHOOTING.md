@@ -132,6 +132,8 @@ This document records every technical issue encountered in this repository along
 - Priority Favorites (`FavoritesScreen` + Home top strip) & 3-play auto-download.
 - Top 25 trending background offline sync (auto-pauses on custom user search and resumes cleanly).
 - Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
+- Auto-fetched time-synced LRC karaoke lyrics (`LyricsService` via `LRCLIB` + `translator`) with instant **Original / Hinglish / Hindi / English** language switching and tap-to-seek (`SyncedLyricsSheet`).
+- **Ear Care & Soft Sound Mode**: Soft gain profile (`0.78`), 840ms smooth fade-in on play/resume, automatic Bluetooth/wired headphone safe volume cap (`45%–100%` in Settings), and Android hardware EQ high-frequency softening (`>= 3.5 kHz` at `-4 dB`).
 - Post-startup & just-in-time `PermissionService`.
 - Local CLI (`scripts/release_cli.sh`) & GitHub Actions workflow (`.github/workflows/release.yml`).
 

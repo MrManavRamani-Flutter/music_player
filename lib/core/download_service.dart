@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../model/song.dart';
 import 'api_service.dart';
+import 'lyrics_service.dart';
 
 class DownloadService {
   static final Dio _dio = Dio(
@@ -430,9 +431,7 @@ class DownloadService {
         song.bestImage,
         song.id.isNotEmpty ? song.id : safeName,
       );
-      final lyricsFuture = (song.hasLyrics && song.id.isNotEmpty)
-          ? fetchCleanLyrics(song.id)
-          : Future<String?>.value(song.lyrics);
+      final lyricsFuture = LyricsService.instance.resolveLyricsForSong(song);
 
       final results = await Future.wait([thumbFuture, lyricsFuture]);
       final thumbPath = results[0];

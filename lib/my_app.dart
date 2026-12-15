@@ -41,6 +41,11 @@ class FriendMusicApp extends StatelessWidget {
             final p = player ?? PlayerProvider();
             p.attachLibrary(library);
             p.preferredQualityToken = theme.audioQuality.matchToken;
+            p.updateEarCareSettings(
+              earCare: theme.earCareEnabled,
+              fadeIn: theme.smoothFadeIn,
+              maxCap: theme.earSafeMaxVolume,
+            );
             library.onSongDeletedEverywhere = (deleted) {
               search.clearOfflineStateForSong(deleted);
               unawaited(p.onOfflineSongDeleted(deleted));

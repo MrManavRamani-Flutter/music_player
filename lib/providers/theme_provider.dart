@@ -68,10 +68,19 @@ class ThemeProvider extends ChangeNotifier {
   static const String _presetKey = 'app_theme_preset_v1';
   static const String _amoledKey = 'app_amoled_mode_v1';
   static const String _qualityKey = 'app_audio_quality_v1';
+  static const String _earCareKey = 'app_ear_care_enabled_v1';
+  static const String _softFadeKey = 'app_soft_fade_in_v1';
+  static const String _earCapKey = 'app_ear_safe_cap_v1';
 
   AppThemePreset preset = AppThemePreset.obsidianNeon;
   bool amoledBlack = false;
   AudioQualityPref audioQuality = AudioQualityPref.high320;
+
+  // Ear Care & Soft Sound defaults (ON by default for hearing protection)
+  bool earCareEnabled = true;
+  bool smoothFadeIn = true;
+  double earSafeMaxVolume = 0.70;
+
   bool _initialized = false;
 
   Future<void> init() async {
@@ -96,6 +105,11 @@ class ThemeProvider extends ChangeNotifier {
         orElse: () => AudioQualityPref.high320,
       );
     }
+
+    earCareEnabled = sp.getBool(_earCareKey) ?? true;
+    smoothFadeIn = sp.getBool(_softFadeKey) ?? true;
+    earSafeMaxVolume = (sp.getDouble(_earCapKey) ?? 0.70).clamp(0.45, 1.0);
+
     notifyListeners();
   }
 
@@ -126,5 +140,25 @@ class ThemeProvider extends ChangeNotifier {
     final sp = await SharedPreferences.getInstance();
     unawaited(sp.setString(_qualityKey, pref.name));
   }
-}
 
+  Future<void> setEarCareEnabled(bool enabled) async {
+    earCareEnabled = enabled;
+    notifyListeners();
+    final sp = await SharedPreferences.getInstance();
+    unawaited(sp.setBool(_earCareKey, enabled));
+  }
+
+  Future<void> setSmoothFadeIn(bool enabled) async {
+    smoothFadeIn = enabled;
+    notifyListeners();
+    final sp = await SharedPreferences.getInstance();
+    unawaited(sp.setBool(_softFadeKey, enabled));
+  }
+
+  Future<void> setEarSafeMaxVolume(double cap) async {
+    earSafeMaxVolume = cap.clamp(0.45, 1.0);
+    notifyListeners();
+    final sp = await SharedPreferences.getInstance();
+    unawaited(sp.setDouble(_earCapKey, earSafeMaxVolume));
+  }
+}

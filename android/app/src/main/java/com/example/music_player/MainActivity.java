@@ -3,6 +3,7 @@ package com.example.music_player;
 import android.content.Context;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.audiofx.Equalizer;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import com.ryanheise.audioservice.AudioServiceActivity;
@@ -17,6 +18,8 @@ public class MainActivity extends AudioServiceActivity {
     private static final String CHANNEL = "com.example.music_player/audio_route";
     private String currentMode = "auto";
     private String selectedDeviceId = "";
+    private Equalizer softEqualizer;
+    private int lastAudioSessionId = -1;
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
@@ -48,10 +51,47 @@ public class MainActivity extends AudioServiceActivity {
                         setMediaVolume(audioManager, vol != null ? vol : 0.5);
                         result.success(getMediaVolume(audioManager));
                         break;
+                    case "applySoftEq":
+                        Integer sid = call.argument("sessionId");
+                        Boolean enabled = call.argument("enabled");
+                        applyAndroidSoftEqualizer(
+                            sid != null ? sid : -1,
+                            enabled != null ? enabled : true
+                        );
+                        result.success(true);
+                        break;
                     default:
                         result.notImplemented();
                 }
             });
+    }
+
+    private void applyAndroidSoftEqualizer(int sessionId, boolean enabled) {
+        if (sessionId <= 0) return;
+        try {
+            if (softEqualizer == null || lastAudioSessionId != sessionId) {
+                if (softEqualizer != null) {
+                    softEqualizer.release();
+                }
+                softEqualizer = new Equalizer(0, sessionId);
+                lastAudioSessionId = sessionId;
+            }
+            short numBands = softEqualizer.getNumberOfBands();
+            short[] range = softEqualizer.getBandLevelRange();
+            short minLevel = range[0];
+            for (short band = 0; band < numBands; band++) {
+                int centerFreqHz = softEqualizer.getCenterFreq(band) / 1000;
+                if (enabled && centerFreqHz >= 3500) {
+                    // Gently attenuate harsh high-treble ear-fatigue frequencies (~ -4 dB)
+                    short softCut = (short) Math.max(minLevel, -400);
+                    softEqualizer.setBandLevel(band, softCut);
+                } else {
+                    softEqualizer.setBandLevel(band, (short) 0);
+                }
+            }
+            softEqualizer.setEnabled(enabled);
+        } catch (Exception ignored) {
+        }
     }
 
     private double getMediaVolume(AudioManager am) {

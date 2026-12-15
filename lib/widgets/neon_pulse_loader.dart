@@ -236,3 +236,4 @@ class _OrbitRingPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.primary != primary;
 }
+
