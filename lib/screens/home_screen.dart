@@ -27,6 +27,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
 
   @override
   void initState() {
@@ -45,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -225,6 +227,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 selectedCategory: search.query,
                 onSelect: (cat) {
                   _searchCtrl.text = cat;
+                  if (_listScrollCtrl.hasClients) {
+                    _listScrollCtrl.jumpTo(0);
+                  }
                   search.searchNow(cat);
                 },
               ),
@@ -252,65 +257,77 @@ class _HomeScreenState extends State<HomeScreen> {
                         return _buildInitialApiProgress(search);
                       }
                       if (search.error != null && search.songs.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.wifi_off_rounded,
-                                  size: 48,
-                                  color: Colors.white54,
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  search.error!,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(color: Colors.white70),
-                                ),
-                                const SizedBox(height: 16),
-                                Wrap(
-                                  spacing: 12,
-                                  runSpacing: 8,
-                                  alignment: WrapAlignment.center,
-                                  children: [
-                                    FilledButton.icon(
-                                      onPressed: () => search.refresh(),
-                                      icon: const Icon(Icons.refresh),
-                                      label: const Text('Retry'),
+                        return ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            const SizedBox(height: 110),
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.wifi_off_rounded,
+                                    size: 48,
+                                    color: Colors.white54,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    search.error!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
                                     ),
-                                    if (library.downloadedSongs.isNotEmpty)
-                                      OutlinedButton.icon(
-                                        onPressed: () {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder: (_) =>
-                                                  const DownloadScreen(),
-                                            ),
-                                          );
-                                        },
-                                        icon: const Icon(
-                                          Icons.offline_pin_rounded,
-                                        ),
-                                        label: Text(
-                                          'Offline Songs (${library.downloadedSongs.length})',
-                                        ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      FilledButton.icon(
+                                        onPressed: () => search.refresh(),
+                                        icon: const Icon(Icons.refresh),
+                                        label: const Text('Retry'),
                                       ),
-                                  ],
-                                ),
-                              ],
+                                      if (library.downloadedSongs.isNotEmpty)
+                                        OutlinedButton.icon(
+                                          onPressed: () {
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const DownloadScreen(),
+                                              ),
+                                            );
+                                          },
+                                          icon: const Icon(
+                                            Icons.offline_pin_rounded,
+                                          ),
+                                          label: Text(
+                                            'Offline Songs (${library.downloadedSongs.length})',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
                         );
                       }
                       if (search.songs.isEmpty) {
-                        return const Center(
-                          child: Text(
-                            'Search for songs, artists, or pick a category',
-                            style: TextStyle(color: Colors.white70),
-                          ),
+                        return ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 140),
+                            Center(
+                              child: Text(
+                                'Search for songs, artists, or pick a category',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                            ),
+                          ],
                         );
                       }
 
@@ -323,6 +340,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           return false;
                         },
                         child: ListView.builder(
+                          controller: _listScrollCtrl,
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                           itemCount:
                               search.songs.length +

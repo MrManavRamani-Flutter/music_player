@@ -11,9 +11,11 @@ class SearchProvider extends ChangeNotifier {
 
   SearchProvider(this.repo);
 
-  /// Fetch 8 songs per call for fast responses, then fetch the next 8 on scroll/demand.
-  static const int _pageSize = 8;
-  static const int targetInitialCount = 16;
+  /// 1-based pagination: first batch fetches 10 songs fast,
+  /// second batch tops up to 20 songs, and scroll loads 15 more per page.
+  static const int _initialPageSize = 10;
+  static const int _loadMorePageSize = 15;
+  static const int targetInitialCount = 20;
 
   List<Song> songs = [];
   bool loading = false;
@@ -23,7 +25,9 @@ class SearchProvider extends ChangeNotifier {
   bool hasMore = true;
   String? error;
   String query = '';
-  int _page = 0;
+  int _page = 1;
+  String? _matchedPlaylistId;
+  String? _lastLoadedQuery;
 
   // Real byte-level API progress
   int receivedBytes = 0;
@@ -62,8 +66,9 @@ class SearchProvider extends ChangeNotifier {
     final last = await repo.getLastQuery();
     final initial = (last != null && last.trim().isNotEmpty) ? last : 'trending';
     query = initial;
+    _lastLoadedQuery = initial.toLowerCase();
 
-    if (cached.isNotEmpty) {
+    if (cached.length >= 10) {
       songs = _hydrate(cached);
       notifyListeners();
       if (initial.toLowerCase() == 'trending') {
@@ -75,11 +80,9 @@ class SearchProvider extends ChangeNotifier {
   /// Starts API sync in the background for HomeScreen without blocking SplashScreen.
   Future<void> syncFromApiInBackground() async {
     final target = query.trim().isNotEmpty ? query.trim() : 'trending';
-    await _performSearch(target, silent: songs.isNotEmpty);
+    await _performSearch(target, silent: songs.length >= 10);
   }
 
-  /// Loads cached songs immediately from SharedPreferences (0ms),
-  /// then fetches fresh songs in fast 8-song batches.
   Future<void> init() async {
     await loadLocalCache();
     await syncFromApiInBackground();
@@ -111,6 +114,8 @@ class SearchProvider extends ChangeNotifier {
     _debounce?.cancel();
     _cancelToken?.cancel();
     query = '';
+    _lastLoadedQuery = null;
+    _matchedPlaylistId = null;
     songs = [];
     loading = false;
     loadingMore = false;
@@ -122,7 +127,11 @@ class SearchProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _performSearch(String q, {bool silent = false}) async {
+  Future<void> _performSearch(
+    String q, {
+    bool silent = false,
+    bool forceRefresh = false,
+  }) async {
     final trimmed = q.trim();
     if (trimmed.isEmpty) {
       _cancelToken?.cancel();
@@ -140,24 +149,35 @@ class SearchProvider extends ChangeNotifier {
     _cancelToken = CancelToken();
     final token = _cancelToken!;
 
-    // Show per-query disk cache immediately if available
-    bool showingCached = silent && songs.isNotEmpty;
-    if (!showingCached) {
-      final queryCached = await repo.getCachedSongsForQuery(trimmed);
-      if (token.isCancelled) return;
-      if (queryCached.isNotEmpty) {
-        songs = _hydrate(queryCached);
+    final normalized = trimmed.toLowerCase();
+    final isSameQuery = _lastLoadedQuery == normalized;
+    _lastLoadedQuery = normalized;
+    _matchedPlaylistId = null;
+
+    bool showingCached = false;
+    if (!forceRefresh) {
+      if (silent && isSameQuery && songs.length >= 10) {
         showingCached = true;
+      } else {
+        final queryCached = await repo.getCachedSongsForQuery(trimmed);
+        if (token.isCancelled) return;
+        if (queryCached.length >= 10) {
+          songs = _hydrate(queryCached);
+          showingCached = true;
+        } else if (!isSameQuery) {
+          // Clear previous tab's songs immediately so loading state is visible
+          songs = [];
+        }
       }
     }
 
-    _page = 0;
+    _page = 1;
     hasMore = true;
     _resetApiProgress();
     isRetrievingChunks = false;
     error = null;
 
-    if (showingCached) {
+    if (showingCached || (forceRefresh && songs.isNotEmpty)) {
       loading = false;
       isBackgroundRefreshing = true;
     } else {
@@ -166,14 +186,14 @@ class SearchProvider extends ChangeNotifier {
     }
     notifyListeners();
 
-    // Batch 1 (8 songs) for fastest initial response strictly for the user's query
-    final r = await repo.searchSongs(
+    // Fetch 1-based Page 1 (10 songs fast, or 20 via playlist fallback)
+    final r = await repo.searchSongsRich(
       trimmed,
       page: _page,
-      limit: _pageSize,
+      limit: _initialPageSize,
       cancelToken: token,
       onProgress: _updateApiProgress,
-      useCache: !showingCached,
+      useCache: !forceRefresh && !showingCached,
     );
 
     if (token.isCancelled) return;
@@ -188,56 +208,63 @@ class SearchProvider extends ChangeNotifier {
       return;
     }
 
-    songs = _hydrate(r.value ?? []);
-    hasMore = songs.length >= _pageSize;
+    final pageResult = r.value!;
+    _matchedPlaylistId = pageResult.matchedPlaylistId;
+    songs = _hydrate(pageResult.songs);
+    hasMore = pageResult.songs.length >= _initialPageSize &&
+        (_matchedPlaylistId == null || songs.length < pageResult.total);
     loading = false;
     isBackgroundRefreshing = false;
     error = null;
     notifyListeners();
 
     unawaited(repo.cacheLastQuery(trimmed));
-    unawaited(repo.cacheSongsForQuery(trimmed, songs));
-    if (trimmed.toLowerCase() == 'trending') {
-      unawaited(repo.cacheDefaultSongs(songs));
+    if (songs.isNotEmpty) {
+      unawaited(repo.cacheSongsForQuery(trimmed, songs));
+      if (normalized == 'trending') {
+        unawaited(repo.cacheDefaultSongs(songs));
+      }
     }
 
-    // Fetch one follow-up batch of 8 in the background so user gets 16 quickly,
-    // then remaining pages load on scroll/tap via loadMore().
+    // Automatically top up to ~20 songs using 1-based Page 2 if under 15 songs
     if (hasMore && songs.length < targetInitialCount) {
-      unawaited(_fetchNextBatch(trimmed, token));
-    } else if (trimmed.toLowerCase() == 'trending') {
+      unawaited(_fetchNextBatch(trimmed, token, forceRefresh: forceRefresh));
+    } else if (normalized == 'trending' && songs.isNotEmpty) {
       onTrendingLoaded?.call(songs);
     }
   }
 
   Future<void> _fetchNextBatch(
     String trimmedQuery,
-    CancelToken token,
-  ) async {
+    CancelToken token, {
+    bool forceRefresh = false,
+  }) async {
     isRetrievingChunks = true;
     notifyListeners();
 
-    final nextPage = _page + 1;
+    final nextPage = _page + 1; // 1-based page 2!
     _resetApiProgress();
 
-    final r = await repo.searchSongs(
+    final r = await repo.searchSongsRich(
       trimmedQuery,
       page: nextPage,
-      limit: _pageSize,
+      limit: _initialPageSize,
+      playlistId: _matchedPlaylistId,
       cancelToken: token,
       onProgress: _updateApiProgress,
+      useCache: !forceRefresh,
     );
 
     if (token.isCancelled) return;
 
-    if (r.ok && r.value != null && r.value!.isNotEmpty) {
+    if (r.ok && r.value != null && r.value!.songs.isNotEmpty) {
       _page = nextPage;
       final existingIds = songs.map((s) => s.id).toSet();
       final fresh = _hydrate(
-        r.value!.where((s) => !existingIds.contains(s.id)).toList(),
+        r.value!.songs.where((s) => !existingIds.contains(s.id)).toList(),
       );
       songs.addAll(fresh);
-      hasMore = r.value!.length >= _pageSize;
+      hasMore = r.value!.songs.length >= _initialPageSize && fresh.isNotEmpty;
 
       unawaited(repo.cacheSongsForQuery(trimmedQuery, songs));
       if (trimmedQuery.toLowerCase() == 'trending') {
@@ -270,10 +297,11 @@ class SearchProvider extends ChangeNotifier {
 
     final nextPage = _page + 1;
     final trimmed = query.trim();
-    final r = await repo.searchSongs(
+    final r = await repo.searchSongsRich(
       trimmed,
       page: nextPage,
-      limit: _pageSize,
+      limit: _loadMorePageSize,
+      playlistId: _matchedPlaylistId,
       cancelToken: _cancelToken,
       onProgress: _updateApiProgress,
     );
@@ -284,16 +312,17 @@ class SearchProvider extends ChangeNotifier {
     }
 
     if (r.ok && r.value != null) {
-      final newItems = r.value!;
+      final newItems = r.value!.songs;
       if (newItems.isEmpty) {
         hasMore = false;
       } else {
         _page = nextPage;
         final existingIds = songs.map((s) => s.id).toSet();
-        songs.addAll(
-          _hydrate(newItems.where((s) => !existingIds.contains(s.id)).toList()),
+        final fresh = _hydrate(
+          newItems.where((s) => !existingIds.contains(s.id)).toList(),
         );
-        hasMore = newItems.length >= _pageSize;
+        songs.addAll(fresh);
+        hasMore = newItems.length >= _loadMorePageSize && fresh.isNotEmpty;
         unawaited(repo.cacheSongsForQuery(trimmed, songs));
       }
     }
@@ -302,10 +331,12 @@ class SearchProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Forces a live API refresh (bypasses memory & disk cache).
   Future<void> refresh() async {
-    if (query.trim().isNotEmpty) {
-      await _performSearch(query);
-    }
+    final target = query.trim().isNotEmpty ? query.trim() : 'trending';
+    query = target;
+    ApiService.instance.clearCache();
+    await _performSearch(target, forceRefresh: true);
   }
 
   @override

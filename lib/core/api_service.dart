@@ -70,7 +70,7 @@ class ApiService {
       _dio
           .get<dynamic>(
             '/search/songs',
-            queryParameters: const {'query': 'trending', 'page': 0, 'limit': 1},
+            queryParameters: const {'query': 'trending', 'page': 1, 'limit': 1},
           )
           .catchError((_) => Response(requestOptions: RequestOptions())),
     );
@@ -129,6 +129,22 @@ class ApiService {
     return status >= 500 && status < 600;
   }
 
+  bool _hasNonEmptyPayload(Map<String, dynamic> parsed) {
+    final data = parsed['data'];
+    if (data == null) return false;
+    if (data is List) return data.isNotEmpty;
+    if (data is Map) {
+      if (data['results'] is List) {
+        return (data['results'] as List).isNotEmpty;
+      }
+      if (data['songs'] is List) {
+        return (data['songs'] as List).isNotEmpty;
+      }
+      return data.isNotEmpty;
+    }
+    return true;
+  }
+
   Future<Result<Map<String, dynamic>>> getJson(
     String path, {
     Map<String, dynamic>? queryParameters,
@@ -174,8 +190,11 @@ class ApiService {
         }
 
         if (parsed != null) {
-          if (useCache) {
-            _memoryCache[key] = _CacheEntry(parsed, DateTime.now().add(cacheTtl));
+          if (useCache && _hasNonEmptyPayload(parsed)) {
+            _memoryCache[key] = _CacheEntry(
+              parsed,
+              DateTime.now().add(cacheTtl),
+            );
           }
           return Result.success(parsed);
         }
@@ -222,9 +241,10 @@ class ApiService {
         onProgress: onProgress,
       );
 
+  /// JioSaavn API uses 1-based pagination (`page >= 1`).
   Future<Result<Map<String, dynamic>>> searchSongs(
     String query, {
-    int page = 0,
+    int page = 1,
     int limit = 20,
     CancelToken? cancelToken,
     void Function(ApiProgress progress)? onProgress,
@@ -232,7 +252,49 @@ class ApiService {
   }) =>
       getJson(
         '/search/songs',
-        queryParameters: {'query': query, 'page': page, 'limit': limit},
+        queryParameters: {
+          'query': query,
+          'page': page < 1 ? 1 : page,
+          'limit': limit,
+        },
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        useCache: useCache,
+      );
+
+  Future<Result<Map<String, dynamic>>> searchPlaylists(
+    String query, {
+    int page = 1,
+    int limit = 5,
+    CancelToken? cancelToken,
+    bool useCache = true,
+  }) =>
+      getJson(
+        '/search/playlists',
+        queryParameters: {
+          'query': query,
+          'page': page < 1 ? 1 : page,
+          'limit': limit,
+        },
+        cancelToken: cancelToken,
+        useCache: useCache,
+      );
+
+  Future<Result<Map<String, dynamic>>> getPlaylistById(
+    String id, {
+    int page = 1,
+    int limit = 20,
+    CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
+    bool useCache = true,
+  }) =>
+      getJson(
+        '/playlists',
+        queryParameters: {
+          'id': id,
+          'page': page < 1 ? 1 : page,
+          'limit': limit,
+        },
         cancelToken: cancelToken,
         onProgress: onProgress,
         useCache: useCache,
@@ -240,13 +302,17 @@ class ApiService {
 
   Future<Result<Map<String, dynamic>>> searchArtists(
     String query, {
-    int page = 0,
+    int page = 1,
     int limit = 10,
     CancelToken? cancelToken,
   }) =>
       getJson(
         '/search/artists',
-        queryParameters: {'query': query, 'page': page, 'limit': limit},
+        queryParameters: {
+          'query': query,
+          'page': page < 1 ? 1 : page,
+          'limit': limit,
+        },
         cancelToken: cancelToken,
       );
 

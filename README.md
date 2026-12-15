@@ -8,7 +8,7 @@ A modern Flutter music streaming and offline download application built with Mat
 
 ### 🔍 Search & Discovery
 - **Instant Startup Preloading**: Warms up the API on app launch and loads cached default & per-query songs from `shared_preferences` immediately (`0 ms` wait) while refreshing fresh tracks in the background.
-- **Fast Chunked Retrieval & Real API Progress**: Fetches an initial 8-song batch strictly for the requested query for fastest display, then retrieves subsequent 8-song pages incrementally on demand/scroll with real byte-level HTTP receive progress (`%` / KB received) via `Dio`.
+- **Fast Chunked Retrieval & Real API Progress**: Uses 1-based pagination with smart Playlist + Suggestions fallback so every category tab loads **10–20+ songs** (even chart/playlist tabs like *India Superhits Top 50* and *Trending Today*), plus infinite scroll and real byte-level HTTP receive progress (`%` / KB received) via `Dio`.
 - **Smart Post-Startup & Just-In-Time Permissions**: Startup never blocks on permission prompts — notification permissions are requested gently after `HomeScreen` opens, while Bluetooth/storage permissions are requested only when using those features.
 - **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, 15-minute in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
 - **Debounced Live Search & Pagination**: Search songs and artists in real time with a 300 ms debounce, infinite-scroll pagination, and pull-to-refresh support.

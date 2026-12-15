@@ -6,6 +6,18 @@ import '../core/api_service.dart';
 import '../core/result.dart';
 import '../model/song.dart';
 
+class SearchResultPage {
+  final List<Song> songs;
+  final int total;
+  final String? matchedPlaylistId;
+
+  const SearchResultPage({
+    required this.songs,
+    this.total = 0,
+    this.matchedPlaylistId,
+  });
+}
+
 class MusicRepository {
   final ApiService _api = ApiService.instance;
 
@@ -13,14 +25,53 @@ class MusicRepository {
   static const String _cachedSongsKey = 'cached_default_songs';
   static const String _queryCachePrefix = 'cached_query_songs_v1_';
 
-  Future<Result<List<Song>>> searchSongs(
+  List<Song> _parseSongsList(dynamic rawList) {
+    if (rawList is! List) return [];
+    return rawList.map((r) {
+      final m = r is String
+          ? Map<String, dynamic>.from(jsonDecode(r) as Map)
+          : Map<String, dynamic>.from(r as Map);
+      return Song.fromJson(m);
+    }).toList();
+  }
+
+  /// Searches songs with 1-based pagination and automatic Playlist + Suggestions
+  /// fallback so chart/mood tabs (like "India Superhits Top 50", "Trending Today")
+  /// always return 10–20+ songs instead of 0 or 1.
+  Future<Result<SearchResultPage>> searchSongsRich(
     String q, {
-    int page = 0,
-    int limit = 20,
+    int page = 1,
+    int limit = 10,
+    String? playlistId,
     CancelToken? cancelToken,
     void Function(ApiProgress progress)? onProgress,
     bool useCache = true,
   }) async {
+    // If this query is already backed by a playlist ID, paginate the playlist directly
+    if (playlistId != null && playlistId.isNotEmpty) {
+      final plRes = await _api.getPlaylistById(
+        playlistId,
+        page: page,
+        limit: limit,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+        useCache: useCache,
+      );
+      if (!plRes.ok) return Result.error(plRes.error ?? 'Unknown error');
+      final data = plRes.value?['data'];
+      final songs = data is Map ? _parseSongsList(data['songs']) : <Song>[];
+      final total = data is Map
+          ? (int.tryParse(data['songCount']?.toString() ?? '') ?? songs.length)
+          : songs.length;
+      return Result.success(
+        SearchResultPage(
+          songs: songs,
+          total: total,
+          matchedPlaylistId: playlistId,
+        ),
+      );
+    }
+
     final res = await _api.searchSongs(
       q,
       page: page,
@@ -30,23 +81,112 @@ class MusicRepository {
       useCache: useCache,
     );
     if (!res.ok) return Result.error(res.error ?? 'Unknown error');
+
     try {
       final data = res.value!['data'];
       if (data == null) return Result.error('No data found');
       final rawList = data is Map
           ? (data['results'] as List? ?? const [])
           : (data is List ? data : const []);
+      final total = data is Map
+          ? (int.tryParse(data['total']?.toString() ?? '') ?? rawList.length)
+          : rawList.length;
 
-      final songs = rawList.map((r) {
-        final m = r is String
-            ? Map<String, dynamic>.from(jsonDecode(r) as Map)
-            : Map<String, dynamic>.from(r as Map);
-        return Song.fromJson(m);
-      }).toList();
-      return Result.success(songs);
+      var songs = _parseSongsList(rawList);
+      String? resolvedPlaylistId;
+
+      // Smart fallback on page 1 when `/search/songs` returns fewer than 8 songs
+      // (common for playlist/chart names like "India Superhits Top 50" or "Trending Today")
+      if (page <= 1 && songs.length < 8) {
+        final plSearch = await _api.searchPlaylists(
+          q,
+          page: 1,
+          limit: 3,
+          cancelToken: cancelToken,
+          useCache: useCache,
+        );
+        if (plSearch.ok && plSearch.value != null) {
+          final plData = plSearch.value!['data'];
+          final plResults = plData is Map
+              ? (plData['results'] as List? ?? const [])
+              : const [];
+          if (plResults.isNotEmpty && plResults.first is Map) {
+            final firstPl = Map<String, dynamic>.from(plResults.first as Map);
+            final plId = firstPl['id']?.toString();
+            if (plId != null && plId.isNotEmpty) {
+              final plDetail = await _api.getPlaylistById(
+                plId,
+                page: 1,
+                limit: 20,
+                cancelToken: cancelToken,
+                onProgress: onProgress,
+                useCache: useCache,
+              );
+              if (plDetail.ok && plDetail.value != null) {
+                final detailData = plDetail.value!['data'];
+                if (detailData is Map) {
+                  final plSongs = _parseSongsList(detailData['songs']);
+                  if (plSongs.isNotEmpty) {
+                    resolvedPlaylistId = plId;
+                    final seen = songs.map((s) => s.id).toSet();
+                    songs = [
+                      ...songs,
+                      ...plSongs.where((s) => !seen.contains(s.id)),
+                    ];
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // If still under 10 songs and we have at least 1 seed song, enrich with suggestions
+        if (songs.isNotEmpty && songs.length < 10) {
+          final sugRes = await getSongSuggestions(
+            songs.first.id,
+            limit: 15,
+            cancelToken: cancelToken,
+          );
+          if (sugRes.ok && sugRes.value != null) {
+            final seen = songs.map((s) => s.id).toSet();
+            songs = [
+              ...songs,
+              ...sugRes.value!.where((s) => !seen.contains(s.id)),
+            ];
+          }
+        }
+      }
+
+      return Result.success(
+        SearchResultPage(
+          songs: songs,
+          total: total > songs.length ? total : songs.length,
+          matchedPlaylistId: resolvedPlaylistId,
+        ),
+      );
     } catch (e) {
       return Result.error('Failed to parse songs: $e');
     }
+  }
+
+  Future<Result<List<Song>>> searchSongs(
+    String q, {
+    int page = 1,
+    int limit = 20,
+    CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
+    bool useCache = true,
+  }) async {
+    final res = await searchSongsRich(
+      q,
+      page: page,
+      limit: limit,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+      useCache: useCache,
+    );
+    if (!res.ok) return Result.error(res.error ?? 'Unknown error');
+    return Result.success(res.value!.songs);
   }
 
   Future<Result<Song>> getSongById(

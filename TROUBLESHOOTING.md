@@ -91,3 +91,52 @@ This document records every technical issue encountered in this repository along
   1. Keep `main()` strictly synchronous (`WidgetsFlutterBinding.ensureInitialized(); runApp(const FriendMusicApp());`).
   2. Move `JustAudioBackground.init(...)`, `AudioSession.configure(const AudioSessionConfiguration.music())`, `AudioRouteService.init()`, and `LibraryProvider.init()` inside `SplashScreen` wrapped in `try/catch` + `.timeout(Duration(seconds: 2))`.
   3. Use `try session.setCategory(.playback, mode: .default, options: [])` in `ios/Runner/AppDelegate.swift` for auto/Bluetooth mode.
+
+---
+
+## 5. Search, Category Tabs & Pagination Issues
+
+### Issue A: Category tabs showing 0 or 1 song (e.g., `India Superhits Top 50`, `Trending Today`)
+- **Root Cause**: `/api/search/songs` only matches individual song titles—so chart/playlist names like `"India Superhits Top 50"` return `0` songs and `"Trending Today"` returns only `1` song.
+- **Solution**: Implemented `MusicRepository.searchSongsRich()` which automatically falls back to `/api/search/playlists` + `/api/playlists?id=...&limit=20` (and `/api/songs/{id}/suggestions` if still < 10 songs), ensuring every tab returns 10–20+ songs.
+
+### Issue B: Pagination returning duplicate songs (`page=0` == `page=1`)
+- **Root Cause**: The JioSaavn API uses **1-based pagination** (`page=1`, `page=2`, ...). Passing `page=0` returns the exact same songs as `page=1`, causing follow-up batch requests to deduplicate all results to zero.
+- **Solution**: Standardized all `ApiService`, `MusicRepository`, and `SearchProvider` pagination to **1-based indexing** (`page >= 1`), fetching 10 songs on page 1, topping up to 20 songs on page 2, and loading 15 more per page on scroll.
+
+### Issue C: Switching category tabs showed previous tab's songs & Pull-to-Refresh didn't fetch fresh data
+- **Root Cause**:
+  1. `SearchProvider` kept previous tab's `songs` in memory while loading a non-cached tab, and treated tiny `< 10` song caches as valid.
+  2. `ApiService._memoryCache` cached empty `0`-result responses, and `refresh()` did not clear the memory cache or force `useCache: false`.
+  3. `RefreshIndicator` wrapped non-scrollable `Center` widgets when empty/errored, disabling pull-to-refresh gestures.
+- **Solution**:
+  1. Clear `songs = []` immediately when switching to an uncached tab, and ignore stale caches under 10 songs.
+  2. Only cache non-empty responses in `ApiService`, and have `refresh()` clear memory cache + pass `forceRefresh: true` (`useCache: false`).
+  3. Use `AlwaysScrollableScrollPhysics` on empty/error `ListView` states in `HomeScreen`.
+
+---
+
+## 6. Features Added vs. Removed / Replaced
+
+### Active & Added Features
+- Musical animated `SplashScreen` with 4 real startup steps (`0% → 100%`) and non-blocking `HomeScreen` background sync.
+- 1-based progressive `SearchProvider` (10 → 20 initial songs + infinite scroll / Load More + Playlist/Suggestions enrichment).
+- Real byte-level API & download progress percentages (`ApiProgress` + `DownloadService`).
+- Permanent offline storage (`Documents/MusicDownloads/`: `.mp3` + `thumbs/*.jpg` + `lyrics` + `offline_catalog_v1.json`) with zero re-downloads and offline hydration across UI.
+- Priority Favorites (`FavoritesScreen` + Home top strip) & 3-play auto-download.
+- Top 25 trending background offline sync (auto-pauses on custom user search).
+- Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
+- Post-startup & just-in-time `PermissionService`.
+- Local CLI (`scripts/release_cli.sh`) & GitHub Actions workflow (`.github/workflows/release.yml`).
+
+### Removed / Replaced Items
+- **Removed unused dependencies**: `http`, `flutter_spinkit`, `intl`, `uuid` (replaced `http` with `dio` for cancellation, retries, and real byte progress).
+- **Replaced deprecated APIs**:
+  - `package:flutter/material.dart` → `package:material_ui/material_ui.dart`
+  - `.withOpacity(...)` → `.withValues(alpha: ...)`
+  - `Share.shareXFiles(...)` → `SharePlus.instance.share(ShareParams(...))`
+  - Single-track `setAudioSource(...)` → Full-queue `setAudioSources(...)` (to enable hardware Buds/Lock-Screen Next & Previous).
+  - 0-based `page=0` pagination → 1-based `page=1` pagination.
+  - Pre-`runApp()` async awaits in `main()` → Non-blocking initialization inside `SplashScreen`.
+  - Temporary/single-file download checks → Permanent `offline_catalog_v1.json` with ID & name deduplication.
+  - Legacy commented-out duplicate code blocks in `song.dart`, `api_service.dart`, `home_screen.dart`, and `player_screen.dart` removed.
