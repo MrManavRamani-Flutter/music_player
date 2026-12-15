@@ -109,3 +109,29 @@ flutter test
 # 4. Run the app
 flutter run
 ```
+
+---
+
+## 📦 Direct Release & Install (Without App Store / Play Store)
+
+### Local Release CLI (`scripts/release_cli.sh`)
+```bash
+# Direct install release build on connected iPhone (USB/Wi-Fi)
+./scripts/release_cli.sh ios
+
+# Build Android Release APK (dist/FriendMusic-Android.apk) & install if connected
+./scripts/release_cli.sh android
+
+# Export sideloadable iOS IPA (dist/FriendMusic-iOS-sideload.ipa) for AltStore / Sideloadly
+./scripts/release_cli.sh ipa
+
+# Run checks, export both APK & IPA, and install on connected devices
+./scripts/release_cli.sh all
+```
+
+### GitHub Actions Automated Releases (`.github/workflows/release.yml`)
+- Automatically builds **Android Release APK** (`FriendMusic-Android.apk`) and **iOS Release IPA** (`FriendMusic-iOS-sideload.ipa` or signed Ad-Hoc IPA if Apple signing secrets are configured) on every push to `main`, `v*` tag, or manual workflow trigger, and publishes them directly to **GitHub Releases**.
+- **How to install iOS without App Store**:
+  1. **Direct from Mac**: Run `./scripts/release_cli.sh ios` with your iPhone connected.
+  2. **Via IPA Sideloading**: Download `FriendMusic-iOS-sideload.ipa` from GitHub Releases and install on your iPhone using **Sideloadly**, **AltStore**, or **SideStore** (free Apple ID works—no paid Apple Developer account required).
+  3. **Optional Signed Ad-Hoc OTA**: Add GitHub repository secrets `IOS_P12_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, and `APPLE_TEAM_ID` to generate a signed `FriendMusic-iOS-signed.ipa`.
