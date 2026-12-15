@@ -61,6 +61,7 @@ for d in devs:
 
 build_android_release() {
   echo "🤖 Building Android Release APK..."
+  export GRADLE_OPTS="${GRADLE_OPTS:--Djava.net.preferIPv4Stack=true -Dorg.gradle.daemon=false -Xmx3G}"
   flutter build apk --release
   mkdir -p "$DIST_DIR"
   cp build/app/outputs/flutter-apk/app-release.apk "$DIST_DIR/FriendMusic-Android.apk"
@@ -76,10 +77,19 @@ for d in devs:
         break
 " || true)
 
+  local adb_bin=""
+  if command -v adb >/dev/null 2>&1; then
+    adb_bin="$(command -v adb)"
+  elif [[ -n "${ANDROID_HOME:-}" && -x "$ANDROID_HOME/platform-tools/adb" ]]; then
+    adb_bin="$ANDROID_HOME/platform-tools/adb"
+  elif [[ -x "$HOME/Library/Android/sdk/platform-tools/adb" ]]; then
+    adb_bin="$HOME/Library/Android/sdk/platform-tools/adb"
+  fi
+
   if [[ -n "$android_id" ]]; then
     echo "📲 Installing in-place on Android device ($android_id) — preserving offline songs..."
-    if command -v adb >/dev/null 2>&1; then
-      adb -s "$android_id" install -r "$DIST_DIR/FriendMusic-Android.apk"
+    if [[ -n "$adb_bin" ]]; then
+      "$adb_bin" -s "$android_id" install -r "$DIST_DIR/FriendMusic-Android.apk"
       echo "✅ Updated in-place on Android ($android_id)! Existing downloads preserved."
     else
       flutter install -d "$android_id"
