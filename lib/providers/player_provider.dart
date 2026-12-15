@@ -23,6 +23,11 @@ class PlayerProvider extends ChangeNotifier {
   bool isShuffling = false;
   LoopMode loopMode = LoopMode.off;
 
+  // Call interruption & manual pause tracking
+  bool _userPausedManually = false;
+  bool _pausedByCallInterruption = false;
+  String? _lastRecordedSongKey;
+
   DateTime? _lastSuggestionAttempt;
   int _suggestionFailures = 0;
 
@@ -32,35 +37,115 @@ class PlayerProvider extends ChangeNotifier {
       (_index >= 0 && _index < _queue.length) ? _queue[_index] : null;
 
   List<Song> get queue => List.unmodifiable(_queue);
-  List<Song>? _originalQueue;
 
   int get queueIndex => _index;
 
   StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<int?>? _currentIndexSub;
   StreamSubscription<void>? _becomingNoisySub;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  StreamSubscription<String>? _callStateSub;
 
   PlayerProvider({LibraryProvider? library}) {
     _library = library;
     unawaited(AudioRouteService.instance.init());
-    _initAudioSessionListeners();
+    _initSessionAndCallListeners();
+
+    _currentIndexSub = _player.currentIndexStream.listen((idx) {
+      if (idx == null || idx < 0 || idx >= _queue.length) return;
+      if (_index != idx) {
+        _index = idx;
+        _onActiveTrackChanged();
+        notifyListeners();
+      }
+    });
+
     _playerStateSub = _player.playerStateStream.listen((state) async {
-      if (state.processingState == ProcessingState.completed) {
-        await _handleCompletion();
+      if (state.processingState == ProcessingState.completed &&
+          loopMode == LoopMode.off &&
+          _index >= _queue.length - 1) {
+        await _ensureQueueHasNext();
+        if (_index < _queue.length - 1 && _player.hasNext) {
+          await _player.seekToNext();
+          await _player.play();
+        }
       }
       notifyListeners();
     });
   }
 
-  Future<void> _initAudioSessionListeners() async {
+  Future<void> _initSessionAndCallListeners() async {
     try {
       final session = await AudioSession.instance;
       _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
-        // Pause cleanly if AirPods / headphones are disconnected while playing
         if (_player.playing) {
+          _userPausedManually = true;
+          _pausedByCallInterruption = false;
           _player.pause();
         }
       });
-    } catch (_) {}
+
+      _interruptionSub = session.interruptionEventStream.listen((event) async {
+        if (event.begin) {
+          if (event.type == AudioInterruptionType.pause ||
+              event.type == AudioInterruptionType.unknown) {
+            await _handleCallOrInterruptionStart();
+          } else if (event.type == AudioInterruptionType.duck) {
+            await _player.setVolume(0.25);
+          }
+        } else {
+          if (event.type == AudioInterruptionType.duck) {
+            await _player.setVolume(1.0);
+          } else if (event.type == AudioInterruptionType.pause ||
+              event.type == AudioInterruptionType.unknown) {
+            await _handleCallOrInterruptionEnd();
+          }
+        }
+      });
+
+      _callStateSub = AudioRouteService.instance.callStateStream.listen((
+        state,
+      ) async {
+        if (state == 'started') {
+          await _handleCallOrInterruptionStart();
+        } else if (state == 'ended') {
+          await _handleCallOrInterruptionEnd();
+        }
+      });
+    } catch (e) {
+      debugPrint('AudioSession listener error: $e');
+    }
+  }
+
+  Future<void> _handleCallOrInterruptionStart() async {
+    if (_player.playing && !_userPausedManually) {
+      _pausedByCallInterruption = true;
+      await _player.pause();
+      notifyListeners();
+    } else {
+      // User already stopped/paused before answering -> do NOT auto-resume later
+      _pausedByCallInterruption = false;
+    }
+  }
+
+  Future<void> _handleCallOrInterruptionEnd() async {
+    if (!_pausedByCallInterruption || _userPausedManually) {
+      _pausedByCallInterruption = false;
+      return;
+    }
+    _pausedByCallInterruption = false;
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (_userPausedManually || current == null) return;
+
+    try {
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+      await _reapplyOutputRouteIfSpeaker();
+      await _player.play();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Auto-resume after call failed: $e');
+    }
   }
 
   void attachLibrary(LibraryProvider library) {
@@ -93,23 +178,135 @@ class PlayerProvider extends ChangeNotifier {
     );
   }
 
+  AudioSource? _toAudioSource(Song song) {
+    final resolved = _library?.resolveOffline(song) ?? song;
+    final localPath =
+        _library?.getLocalPathForSong(resolved) ?? resolved.localPath;
+    if (localPath != null &&
+        localPath.isNotEmpty &&
+        File(localPath).existsSync()) {
+      return AudioSource.file(localPath, tag: _buildMediaItem(resolved));
+    }
+
+    final url = resolved.bestAudio ?? resolved.url;
+    if (url != null && url.isNotEmpty) {
+      return AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(resolved));
+    }
+    return null;
+  }
+
+  Future<void> _reapplyOutputRouteIfSpeaker() async {
+    if (AudioRouteService.instance.routeNotifier.value.mode ==
+        AudioOutputMode.speaker) {
+      await AudioRouteService.instance.setOutputMode(
+        AudioOutputMode.speaker,
+        deviceId: 'built_in_speaker',
+      );
+    }
+  }
+
+  void _onActiveTrackChanged() {
+    final cur = current;
+    if (cur == null) return;
+    final key = '${_index}_${cur.id}';
+    if (_lastRecordedSongKey != key) {
+      _lastRecordedSongKey = key;
+      unawaited(_library?.recordPlay(cur));
+    }
+    unawaited(_reapplyOutputRouteIfSpeaker());
+    if (!cur.isLocal && _index >= _queue.length - 2) {
+      unawaited(_ensureQueueHasNext());
+    }
+  }
+
+  /// Replace the full queue in `just_audio` so hardware Buds / AirPods
+  /// Next & Previous controls and Lock Screen skip buttons work seamlessly.
   Future<void> setQueue(
     List<Song> songs, {
     int startIndex = 0,
     bool play = true,
   }) async {
+    _userPausedManually = false;
+    _pausedByCallInterruption = false;
+    _lastRecordedSongKey = null;
+
+    final hydrated = songs
+        .map((s) => _library?.resolveOffline(s) ?? s)
+        .toList();
+
+    final playableSongs = <Song>[];
+    final sources = <AudioSource>[];
+    int mappedStart = 0;
+
+    for (var i = 0; i < hydrated.length; i++) {
+      var s = hydrated[i];
+      var src = _toAudioSource(s);
+      if (src == null && i == startIndex && s.id.isNotEmpty) {
+        final full = await _fetchFullSong(s.id);
+        if (full != null) {
+          s = full;
+          src = _toAudioSource(s);
+        }
+      }
+      if (src != null) {
+        if (i == startIndex) mappedStart = playableSongs.length;
+        playableSongs.add(s);
+        sources.add(src);
+      }
+    }
+
     _queue
       ..clear()
-      ..addAll(songs);
-    _originalQueue = null;
+      ..addAll(playableSongs);
     isShuffling = false;
-    _index = songs.isNotEmpty ? startIndex.clamp(0, songs.length - 1) : -1;
+    _index = playableSongs.isNotEmpty
+        ? mappedStart.clamp(0, playableSongs.length - 1)
+        : -1;
     notifyListeners();
-    if (play && _index != -1) await playAtIndex(_index);
+
+    if (_index == -1 || sources.isEmpty) return;
+
+    loading = true;
+    notifyListeners();
+    try {
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+      await _player.setAudioSources(sources, initialIndex: _index);
+      await _reapplyOutputRouteIfSpeaker();
+      if (play) {
+        await _player.play();
+        _onActiveTrackChanged();
+      }
+    } catch (e) {
+      debugPrint('setQueue playback error: $e');
+    } finally {
+      loading = false;
+      notifyListeners();
+      unawaited(_ensureQueueHasNext());
+    }
+  }
+
+  Future<Song?> _fetchFullSong(String id) async {
+    final res = await ApiService.instance.getSongById(id);
+    if (!res.ok || res.value == null) return null;
+    final root = res.value!;
+    dynamic payload = root['data'] ?? root;
+    if (payload is List && payload.isNotEmpty) {
+      payload = payload.first;
+    }
+    if (payload is Map) {
+      final full = Song.fromJson(Map<String, dynamic>.from(payload));
+      return _library?.resolveOffline(full) ?? full;
+    }
+    return null;
   }
 
   void enqueue(Song s, {bool playIfEmpty = false}) {
-    _queue.add(s);
+    final resolved = _library?.resolveOffline(s) ?? s;
+    final src = _toAudioSource(resolved);
+    if (src == null) return;
+    _queue.add(resolved);
+    unawaited(_player.addAudioSource(src));
     notifyListeners();
     if (playIfEmpty && _index == -1) {
       playAtIndex(_queue.length - 1);
@@ -120,6 +317,7 @@ class PlayerProvider extends ChangeNotifier {
     if (idx < 0 || idx >= _queue.length) return;
     final removingCurrent = idx == _index;
     _queue.removeAt(idx);
+    await _player.removeAudioSourceAt(idx);
 
     if (_queue.isEmpty) {
       await clearQueue();
@@ -137,91 +335,36 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> playNow(Song s) async {
+    final resolved = _library?.resolveOffline(s) ?? s;
+    final src = _toAudioSource(resolved);
+    if (src == null) return;
     final insertAt = (_index >= 0) ? _index + 1 : 0;
-    _queue.insert(insertAt, s);
+    _queue.insert(insertAt, resolved);
+    await _player.insertAudioSource(insertAt, src);
     await playAtIndex(insertAt);
   }
 
-  /// Play song at given index with background MediaItem metadata & offline-first support.
   Future<void> playAtIndex(int idx) async {
     if (idx < 0 || idx >= _queue.length) return;
 
+    _userPausedManually = false;
+    _pausedByCallInterruption = false;
     _index = idx;
     loading = true;
     notifyListeners();
 
-    final Song partial = _library?.resolveOffline(_queue[_index]) ?? _queue[_index];
-    _queue[_index] = partial;
-    Song full = partial;
-
     try {
       final session = await AudioSession.instance;
       await session.setActive(true);
-
-      final localPath = _library?.getLocalPathForSong(partial) ?? partial.localPath;
-      if (localPath != null && localPath.isNotEmpty) {
-        await _player.setAudioSource(
-          AudioSource.file(localPath, tag: _buildMediaItem(full)),
-        );
-        if (AudioRouteService.instance.routeNotifier.value.mode ==
-            AudioOutputMode.speaker) {
-          unawaited(
-            AudioRouteService.instance.setOutputMode(
-              AudioOutputMode.speaker,
-              deviceId: 'built_in_speaker',
-            ),
-          );
-        }
-        await _player.play();
-        unawaited(_library?.recordPlay(full));
-        return;
-      }
-
-      if ((partial.bestAudio == null || partial.bestAudio!.isEmpty) &&
-          (partial.url == null || partial.url!.isEmpty)) {
-        final res = await ApiService.instance.getSongById(partial.id);
-        if (res.ok && res.value != null) {
-          final root = res.value!;
-          dynamic payload = root['data'] ?? root;
-          if (payload is List && payload.isNotEmpty) {
-            payload = payload.first;
-          }
-          if (payload is Map) {
-            full = Song.fromJson(Map<String, dynamic>.from(payload));
-            _queue[_index] = full;
-          }
-        } else {
-          debugPrint('getSongById failed: ${res.error}');
-        }
-      }
-
-      final url = full.bestAudio ?? full.url;
-      if (url == null || url.isEmpty) {
-        throw Exception('No playable URL available');
-      }
-
-      await _player.setAudioSource(
-        AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(full)),
-      );
-      if (AudioRouteService.instance.routeNotifier.value.mode ==
-          AudioOutputMode.speaker) {
-        unawaited(
-          AudioRouteService.instance.setOutputMode(
-            AudioOutputMode.speaker,
-            deviceId: 'built_in_speaker',
-          ),
-        );
-      }
+      await _player.seek(Duration.zero, index: idx);
+      await _reapplyOutputRouteIfSpeaker();
       await _player.play();
-      unawaited(_library?.recordPlay(full));
+      _onActiveTrackChanged();
     } catch (e) {
       debugPrint('playAtIndex error: $e');
     } finally {
       loading = false;
       notifyListeners();
-      if (!full.isLocal) {
-        unawaited(_ensureQueueHasNext());
-      }
     }
   }
 
@@ -231,17 +374,18 @@ class PlayerProvider extends ChangeNotifier {
       await playAtIndex(idx);
       return;
     }
-
-    _queue.add(s);
-    await playAtIndex(_queue.length - 1);
+    await setQueue([s], startIndex: 0, play: true);
   }
 
   Future<void> previous() async {
+    _userPausedManually = false;
+    _pausedByCallInterruption = false;
     try {
-      if (_index > 0) {
-        await playAtIndex(_index - 1);
-      } else {
+      if (_player.position.inSeconds > 3 || !_player.hasPrevious) {
         await _player.seek(Duration.zero);
+        await _player.play();
+      } else {
+        await _player.seekToPrevious();
         await _player.play();
       }
     } catch (e, st) {
@@ -252,16 +396,20 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   Future<void> next() async {
+    _userPausedManually = false;
+    _pausedByCallInterruption = false;
     try {
-      if (_index < _queue.length - 1) {
-        await playAtIndex(_index + 1);
+      if (_player.hasNext) {
+        await _player.seekToNext();
+        await _player.play();
         return;
       }
 
       await _ensureQueueHasNext();
 
-      if (_index < _queue.length - 1) {
-        await playAtIndex(_index + 1);
+      if (_player.hasNext) {
+        await _player.seekToNext();
+        await _player.play();
         return;
       }
 
@@ -275,8 +423,15 @@ class PlayerProvider extends ChangeNotifier {
 
   Future<void> togglePlay() async {
     if (_player.playing) {
+      _userPausedManually = true;
+      _pausedByCallInterruption = false;
       await _player.pause();
     } else {
+      _userPausedManually = false;
+      _pausedByCallInterruption = false;
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+      await _reapplyOutputRouteIfSpeaker();
       await _player.play();
     }
     notifyListeners();
@@ -294,57 +449,21 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleShuffle() {
+  Future<void> toggleShuffle() async {
     isShuffling = !isShuffling;
-
+    await _player.setShuffleModeEnabled(isShuffling);
     if (isShuffling) {
-      _originalQueue = List<Song>.from(_queue);
-
-      if (_queue.isEmpty) {
-        notifyListeners();
-        return;
-      }
-
-      final cur = current;
-      final others = <Song>[];
-      for (var i = 0; i < _queue.length; i++) {
-        if (i != _index) others.add(_queue[i]);
-      }
-      others.shuffle();
-
-      final newQueue = <Song>[];
-      if (cur != null) newQueue.add(cur);
-      newQueue.addAll(others);
-
-      _queue
-        ..clear()
-        ..addAll(newQueue);
-
-      _index = (cur != null) ? 0 : -1;
-    } else {
-      if (_originalQueue != null && _originalQueue!.isNotEmpty) {
-        final curId = current?.id;
-        _queue
-          ..clear()
-          ..addAll(_originalQueue!);
-
-        if (curId != null) {
-          final newIndex = _queue.indexWhere((s) => s.id == curId);
-          _index = newIndex >= 0 ? newIndex : 0;
-        } else {
-          _index = -1;
-        }
-        _originalQueue = null;
-      }
+      await _player.shuffle();
     }
-
     notifyListeners();
   }
 
   Future<void> clearQueue() async {
+    _userPausedManually = true;
+    _pausedByCallInterruption = false;
     await _player.stop();
+    await _player.clearAudioSources();
     _queue.clear();
-    _originalQueue = null;
     isShuffling = false;
     _index = -1;
     notifyListeners();
@@ -370,7 +489,6 @@ class PlayerProvider extends ChangeNotifier {
 
       if (!res.ok) {
         _suggestionFailures++;
-        debugPrint('Suggestions API error: ${res.error}');
         if (_suggestionFailures > 2) {
           _lastSuggestionAttempt = DateTime.now().add(
             const Duration(seconds: 30),
@@ -403,37 +521,25 @@ class PlayerProvider extends ChangeNotifier {
       }
 
       if (suggestions.isNotEmpty) {
+        final newSources = <AudioSource>[];
         for (final s in suggestions) {
-          if (_queue.indexWhere((x) => x.id == s.id) == -1) {
-            _queue.add(s);
+          final hydrated = _library?.resolveOffline(s) ?? s;
+          if (_queue.indexWhere((x) => x.id == hydrated.id) == -1) {
+            final src = _toAudioSource(hydrated);
+            if (src != null) {
+              _queue.add(hydrated);
+              newSources.add(src);
+            }
           }
         }
-        notifyListeners();
+        if (newSources.isNotEmpty) {
+          await _player.addAudioSources(newSources);
+          notifyListeners();
+        }
       }
     } catch (e, st) {
       debugPrint('Exception fetching suggestions: $e\n$st');
     }
-  }
-
-  Future<void> _handleCompletion() async {
-    if (loopMode == LoopMode.one) {
-      await _player.seek(Duration.zero);
-      await _player.play();
-      return;
-    }
-
-    if (_index < _queue.length - 1) {
-      await next();
-      return;
-    }
-
-    if (loopMode == LoopMode.all && _queue.isNotEmpty) {
-      await playAtIndex(0);
-      return;
-    }
-
-    await _player.stop();
-    notifyListeners();
   }
 
   Future<String?> fetchLyricsForCurrent() async {
@@ -459,7 +565,10 @@ class PlayerProvider extends ChangeNotifier {
   @override
   void dispose() {
     _playerStateSub?.cancel();
+    _currentIndexSub?.cancel();
     _becomingNoisySub?.cancel();
+    _interruptionSub?.cancel();
+    _callStateSub?.cancel();
     _player.dispose();
     super.dispose();
   }

@@ -594,7 +594,54 @@ class _PlayerScreenState extends State<PlayerScreen>
                         audio: provider.audio,
                       ),
 
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 6),
+
+                      // System / Buds Volume Slider
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: ValueListenableBuilder<double>(
+                          valueListenable:
+                              AudioRouteService.instance.volumeNotifier,
+                          builder: (_, vol, _) => Row(
+                            children: [
+                              Icon(
+                                vol <= 0.01
+                                    ? Icons.volume_off_rounded
+                                    : Icons.volume_down_rounded,
+                                size: 20,
+                                color: Colors.white60,
+                              ),
+                              Expanded(
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 3,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 6,
+                                    ),
+                                  ),
+                                  child: Slider(
+                                    value: vol,
+                                    min: 0.0,
+                                    max: 1.0,
+                                    activeColor: Colors.purpleAccent,
+                                    inactiveColor: Colors.white24,
+                                    onChanged: (v) => AudioRouteService
+                                        .instance
+                                        .setSystemVolume(v),
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.volume_up_rounded,
+                                size: 20,
+                                color: Colors.white60,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
                     ],
                   ),
                 ),

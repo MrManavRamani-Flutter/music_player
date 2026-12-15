@@ -21,8 +21,10 @@ A modern Flutter music streaming and offline download application built with Mat
 - **Offline-First Playback**: Automatically plays from the local `.mp3` file when a song is already downloaded, eliminating buffering and saving mobile data.
 
 ### 🎧 Audio Player, Background Playback & Output Routing
-- **Background & Lock-Screen Playback**: Configured with `just_audio_background`, `audio_session`, and iOS `UIBackgroundModes` (`audio`) + Android foreground `MediaPlayback` service so music continues playing smoothly when the screen turns off, with full lock-screen & Control Center controls.
-- **Bluetooth / AirPods & Speaker Output Switcher**: Automatically routes audio to connected AirPods, Bluetooth earbuds, or wired headphones, and provides a dedicated **Audio Output** picker to switch between **Bluetooth / Auto**, **Phone Speaker**, or the native iOS AirPlay / Bluetooth device picker.
+- **Earbuds / AirPods & Lock-Screen Hardware Controls**: Syncs the full queue directly with `just_audio` (`setAudioSources`) + `just_audio_background`, enabling hardware double/triple-tap **Next / Previous**, Play/Pause, and volume sync directly from AirPods, Bluetooth earbuds, and Lock Screen controls.
+- **Smart Phone-Call Pause & Auto-Resume**: Automatically pauses music when an incoming/outgoing call begins (`CXCallObserver` + `AudioSession` interruptions) and resumes automatically once the call ends — **unless** the user manually paused/stopped music before answering.
+- **Background & Lock-Screen Playback**: Configured with `just_audio_background`, `audio_session`, and iOS `UIBackgroundModes` (`audio`) + Android foreground `MediaPlayback` service so music continues playing smoothly when the screen turns off.
+- **Multi-Option Audio Output & Volume Control**: Lists all connected audio devices (`Phone Speaker`, `AirPods`, `Bluetooth Buds`, `Wired Headphones`) so you can target any specific output device or use Auto routing, plus a live system volume slider.
 - **Vinyl Turntable UI**: Animated rotating vinyl disc with album artwork, dynamic blurred backdrop, and an animated tonearm needle synced to playback state.
 - **Glassmorphic Track Info Card**: Displays song title, primary artists, and a scrolling marquee with album, singer, language, and release year metadata.
 - **Full Playback Controls**: Play/pause, seekable progress bar, previous/next track navigation, shuffle mode (preserving original queue order), and loop modes (`Off`, `Repeat One`, `Repeat All`).

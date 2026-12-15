@@ -40,10 +40,34 @@ public class MainActivity extends AudioServiceActivity {
                     case "openSystemRoutePicker":
                         result.success(false);
                         break;
+                    case "getVolume":
+                        result.success(getMediaVolume(audioManager));
+                        break;
+                    case "setVolume":
+                        Double vol = call.argument("volume");
+                        setMediaVolume(audioManager, vol != null ? vol : 0.5);
+                        result.success(getMediaVolume(audioManager));
+                        break;
                     default:
                         result.notImplemented();
                 }
             });
+    }
+
+    private double getMediaVolume(AudioManager am) {
+        if (am == null) return 0.5;
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (max <= 0) return 0.5;
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        return (double) cur / (double) max;
+    }
+
+    private void setMediaVolume(AudioManager am, double volume) {
+        if (am == null) return;
+        double clamped = Math.max(0.0, Math.min(1.0, volume));
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int target = (int) Math.round(clamped * max);
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
     }
 
     private void applyAndroidRoute(AudioManager audioManager, String mode, String deviceId) {

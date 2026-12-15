@@ -1,25 +1,47 @@
 import AVFoundation
 import AVKit
+import CallKit
 import Flutter
+import MediaPlayer
 import UIKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, CXCallObserverDelegate {
   private var audioRouteChannel: FlutterMethodChannel?
   private var currentMode: String = "auto"
   private var selectedDeviceId: String?
+  private let callObserver = CXCallObserver()
+  private var wasCallActive = false
+  private var volumeObserver: NSKeyValueObservation?
+  private lazy var hiddenVolumeView: MPVolumeView = {
+    let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+    view.isHidden = true
+    return view
+  }()
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     configureAudioSession(mode: currentMode, deviceId: selectedDeviceId)
+    callObserver.setDelegate(self, queue: DispatchQueue.main)
+
     NotificationCenter.default.addObserver(
       self,
       selector: #selector(handleAudioRouteChange),
       name: AVAudioSession.routeChangeNotification,
       object: nil
     )
+
+    volumeObserver = AVAudioSession.sharedInstance().observe(
+      \.outputVolume,
+      options: [.new]
+    ) { [weak self] session, _ in
+      DispatchQueue.main.async {
+        self?.audioRouteChannel?.invokeMethod("onVolumeChanged", arguments: Double(session.outputVolume))
+      }
+    }
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -54,8 +76,38 @@ import UIKit
           let opened = self.triggerSystemRoutePicker()
           result(opened)
         }
+      case "getVolume":
+        result(Double(AVAudioSession.sharedInstance().outputVolume))
+      case "setVolume":
+        let args = call.arguments as? [String: Any]
+        let vol = (args?["volume"] as? Double) ?? 0.5
+        DispatchQueue.main.async {
+          self.setSystemVolume(Float(vol))
+          result(Double(AVAudioSession.sharedInstance().outputVolume))
+        }
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  func callObserver(_ callObserver: CXCallObserver, callChanged call: CXCall) {
+    let anyActive = callObserver.calls.contains { !$0.hasEnded }
+    if anyActive && !wasCallActive {
+      wasCallActive = true
+      audioRouteChannel?.invokeMethod("onCallStateChanged", arguments: "started")
+    } else if !anyActive && wasCallActive {
+      wasCallActive = false
+      configureAudioSession(mode: currentMode, deviceId: selectedDeviceId)
+      audioRouteChannel?.invokeMethod("onCallStateChanged", arguments: "ended")
+    }
+  }
+
+  private func setSystemVolume(_ volume: Float) {
+    let clamped = max(0.0, min(1.0, volume))
+    if let slider = hiddenVolumeView.subviews.first(where: { $0 is UISlider }) as? UISlider {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+        slider.value = clamped
       }
     }
   }

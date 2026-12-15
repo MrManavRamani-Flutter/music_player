@@ -100,6 +100,11 @@ class AudioRouteService {
   final ValueNotifier<AudioRouteInfo> routeNotifier = ValueNotifier(
     AudioRouteInfo.initial(),
   );
+  final ValueNotifier<double> volumeNotifier = ValueNotifier(0.7);
+  final StreamController<String> _callStateController =
+      StreamController<String>.broadcast();
+
+  Stream<String> get callStateStream => _callStateController.stream;
 
   StreamSubscription<void>? _devicesSub;
   bool _initialized = false;
@@ -112,6 +117,14 @@ class AudioRouteService {
       if (call.method == 'onRouteChanged' && call.arguments is Map) {
         routeNotifier.value = AudioRouteInfo.fromMap(
           call.arguments as Map<dynamic, dynamic>,
+        );
+      } else if (call.method == 'onCallStateChanged' &&
+          call.arguments is String) {
+        _callStateController.add(call.arguments as String);
+      } else if (call.method == 'onVolumeChanged' && call.arguments is num) {
+        volumeNotifier.value = (call.arguments as num).toDouble().clamp(
+          0.0,
+          1.0,
         );
       }
     });
@@ -130,6 +143,36 @@ class AudioRouteService {
         ? AudioOutputMode.speaker
         : AudioOutputMode.auto;
     await setOutputMode(mode, deviceId: savedDeviceId);
+    await refreshVolume();
+  }
+
+  Future<double> refreshVolume() async {
+    try {
+      final v = await _channel.invokeMethod<double>('getVolume');
+      if (v != null) {
+        volumeNotifier.value = v.clamp(0.0, 1.0);
+        return volumeNotifier.value;
+      }
+    } catch (e) {
+      debugPrint('getVolume error: $e');
+    }
+    return volumeNotifier.value;
+  }
+
+  Future<double> setSystemVolume(double volume) async {
+    final clamped = volume.clamp(0.0, 1.0);
+    volumeNotifier.value = clamped;
+    try {
+      final v = await _channel.invokeMethod<double>('setVolume', {
+        'volume': clamped,
+      });
+      if (v != null) {
+        volumeNotifier.value = v.clamp(0.0, 1.0);
+      }
+    } catch (e) {
+      debugPrint('setVolume error: $e');
+    }
+    return volumeNotifier.value;
   }
 
   Future<AudioRouteInfo> refreshRouteInfo() async {
@@ -217,5 +260,6 @@ class AudioRouteService {
 
   void dispose() {
     _devicesSub?.cancel();
+    _callStateController.close();
   }
 }

@@ -7,6 +7,7 @@ import '../core/permission_service.dart';
 Future<void> showAudioOutputSheet(BuildContext context) async {
   await PermissionService.instance.ensureBluetoothPermission();
   await AudioRouteService.instance.refreshRouteInfo();
+  await AudioRouteService.instance.refreshVolume();
   if (!context.mounted) return;
 
   await showModalBottomSheet<void>(
@@ -118,6 +119,71 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
                       AudioOutputMode.speaker,
                       deviceId: 'built_in_speaker',
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'MUSIC VOLUME',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.white54,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ValueListenableBuilder<double>(
+                    valueListenable: AudioRouteService.instance.volumeNotifier,
+                    builder: (_, vol, _) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.1),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              icon: Icon(
+                                vol <= 0.01
+                                    ? Icons.volume_off_rounded
+                                    : Icons.volume_down_rounded,
+                                color: Colors.white70,
+                              ),
+                              onPressed: () => AudioRouteService.instance
+                                  .setSystemVolume(vol <= 0.01 ? 0.5 : 0.0),
+                            ),
+                            Expanded(
+                              child: Slider.adaptive(
+                                value: vol,
+                                min: 0.0,
+                                max: 1.0,
+                                onChanged: (v) => AudioRouteService.instance
+                                    .setSystemVolume(v),
+                              ),
+                            ),
+                            Text(
+                              '${(vol * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.amberAccent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                   const Text(
