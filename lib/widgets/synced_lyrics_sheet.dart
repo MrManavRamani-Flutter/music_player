@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +7,7 @@ import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
+import 'app_snackbar.dart';
 import 'neon_pulse_loader.dart';
 
 Future<void> showSyncedLyricsSheet(BuildContext context, Song song) async {
@@ -33,11 +35,8 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
   final ScrollController _scrollCtrl = ScrollController();
   final Map<int, GlobalKey> _lineKeys = {};
 
-  LyricsLanguage _language = LyricsLanguage.hinglish;
   String? _rawLyrics;
-  String? _displayLyrics;
   bool _loading = true;
-  bool _translating = false;
   int _lastAutoScrolledIdx = -1;
 
   GlobalKey _keyForLine(int idx) =>
@@ -59,50 +58,14 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
     setState(() => _loading = true);
     final raw = await LyricsService.instance.resolveLyricsForSong(widget.song);
     if (!mounted) return;
-    _rawLyrics = raw;
     if (raw != null && raw.isNotEmpty) {
       context.read<LibraryProvider>().saveSongLyrics(widget.song, raw);
-      await _applyLanguage(_language);
-    } else {
-      setState(() {
-        _displayLyrics = null;
-        _loading = false;
-      });
     }
-  }
-
-  Future<void> _applyLanguage(LyricsLanguage lang) async {
-    final raw = _rawLyrics;
-    if (raw == null || raw.isEmpty) {
-      setState(() {
-        _language = lang;
-        _loading = false;
-      });
-      return;
-    }
-
-    setState(() {
-      _language = lang;
-      _translating = true;
-    });
-
-    final cacheId = widget.song.id.isNotEmpty
-        ? widget.song.id
-        : widget.song.name;
-    final converted = await LyricsService.instance.convertLyricsLanguage(
-      cacheId,
-      raw,
-      lang,
-      songLanguage: widget.song.language,
-    );
-
-    if (!mounted) return;
     _lineKeys.clear();
     _lastAutoScrolledIdx = -1;
     setState(() {
-      _displayLyrics = converted;
+      _rawLyrics = raw;
       _loading = false;
-      _translating = false;
     });
   }
 
@@ -128,10 +91,17 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
         player.current?.id == widget.song.id ||
         player.current?.name == widget.song.name;
 
-    final lines = (_displayLyrics != null && _displayLyrics!.isNotEmpty)
-        ? LyricsService.instance.parseLines(_displayLyrics!)
+    final durSecs =
+        widget.song.duration ??
+        (isCurrentSong ? player.audio.duration?.inSeconds : null);
+    final lines = (_rawLyrics != null && _rawLyrics!.isNotEmpty)
+        ? LyricsService.instance.parseLines(
+            _rawLyrics!,
+            totalDurationSeconds: durSecs,
+          )
         : const <LrcLine>[];
     final hasTimestamps = lines.any((l) => l.timestamp != null);
+    final isEstimated = lines.isNotEmpty && lines.first.isEstimated;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.72,
@@ -174,7 +144,7 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                       Text(
                         widget.song.singers ??
                             widget.song.primaryArtists ??
-                            'Auto Synced Lyrics',
+                            'Original Lyrics',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -185,6 +155,28 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                     ],
                   ),
                 ),
+                if (lines.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Copy Lyrics',
+                    icon: const Icon(
+                      Icons.copy_rounded,
+                      size: 19,
+                      color: Colors.white70,
+                    ),
+                    onPressed: () async {
+                      final plain = LyricsService.instance.toPlainText(lines);
+                      await Clipboard.setData(
+                        ClipboardData(text: '${widget.song.name}\n\n$plain'),
+                      );
+                      if (ctx.mounted) {
+                        showAppSnackBar(
+                          ctx,
+                          'Original lyrics copied',
+                          icon: Icons.copy_rounded,
+                        );
+                      }
+                    },
+                  ),
                 if (hasTimestamps && isCurrentSong)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -192,65 +184,48 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.greenAccent.withValues(alpha: 0.16),
+                      color: (isEstimated
+                              ? Colors.amberAccent
+                              : Colors.greenAccent)
+                          .withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: Colors.greenAccent.withValues(alpha: 0.5),
+                        color: (isEstimated
+                                ? Colors.amberAccent
+                                : Colors.greenAccent)
+                            .withValues(alpha: 0.5),
                       ),
                     ),
-                    child: const Text(
-                      'LIVE SYNC',
+                    child: Text(
+                      isEstimated ? 'AUTO SYNC' : 'LIVE SYNC',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: Colors.greenAccent,
+                        color: isEstimated
+                            ? Colors.amberAccent
+                            : Colors.greenAccent,
                       ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 12),
-
-            // Language Switcher: Original / Hinglish / Hindi / English
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: LyricsLanguage.values.map((lang) {
-                  final sel = _language == lang;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(lang.label),
-                      selected: sel,
-                      selectedColor: theme.preset.primary.withValues(
-                        alpha: 0.45,
-                      ),
-                      backgroundColor: Colors.white.withValues(alpha: 0.06),
-                      onSelected: (_) => _applyLanguage(lang),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
 
             const Divider(color: Colors.white12, height: 18),
 
             Expanded(
-              child: _loading || _translating
+              child: _loading
                   ? Center(
                       child: NeonPulseLoader(
                         size: 64,
                         primaryColor: theme.preset.primary,
                         secondaryColor: theme.preset.secondary,
-                        label: _translating
-                            ? 'Converting to ${_language.label}...'
-                            : 'Fetching synced lyrics...',
+                        label: 'Fetching original lyrics...',
                       ),
                     )
                   : lines.isEmpty
                   ? const Center(
                       child: Text(
-                        'Lyrics not available for this track (instrumental or unlisted).',
+                        'Original lyrics not available for this track.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.white60),
                       ),
@@ -328,4 +303,3 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
     );
   }
 }
-

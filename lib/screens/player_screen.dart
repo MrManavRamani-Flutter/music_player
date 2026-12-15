@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -39,13 +40,11 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _isBuffering = false;
   int _pageIndex = 0;
 
-  // Embedded Instagram-style swipeable karaoke lyrics state
-  LyricsLanguage _lyricsLang = LyricsLanguage.hinglish;
+  // Embedded Instagram-style swipeable Original karaoke lyrics state
   List<LrcLine> _lyricsLines = const [];
   bool _lyricsLoading = false;
   String? _loadedSongKey;
   int _lastScrolledLyricIdx = -1;
-  final Map<LyricsLanguage, List<LrcLine>> _lyricsCacheByLang = {};
   final Map<int, GlobalKey> _lyricKeys = {};
 
   GlobalKey _keyForLyricLine(int idx) =>
@@ -113,56 +112,43 @@ class _PlayerScreenState extends State<PlayerScreen>
     final key = song.id.isNotEmpty ? song.id : song.name;
     if (_loadedSongKey == key) return;
     _loadedSongKey = key;
-    _lyricsCacheByLang.clear();
     _lyricKeys.clear();
     _lyricsLines = const [];
     _lastScrolledLyricIdx = -1;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadLyricsForLang(song, _lyricsLang);
+      if (mounted) _loadOriginalLyrics(song);
     });
   }
 
-  Future<void> _loadLyricsForLang(Song song, LyricsLanguage lang) async {
-    final cached = _lyricsCacheByLang[lang];
-    if (cached != null) {
-      _lyricKeys.clear();
-      _lastScrolledLyricIdx = -1;
-      setState(() {
-        _lyricsLang = lang;
-        _lyricsLines = cached;
-        _lyricsLoading = false;
-      });
-      return;
-    }
+  Future<void> _loadOriginalLyrics(Song song) async {
+    setState(() => _lyricsLoading = true);
 
-    setState(() {
-      _lyricsLang = lang;
-      _lyricsLoading = true;
-    });
-
-    final cacheId = song.id.isNotEmpty ? song.id : song.name;
     final raw = await LyricsService.instance.resolveLyricsForSong(song);
     if (!mounted) return;
 
-    List<LrcLine> parsed = const [];
-    if (raw != null && raw.trim().isNotEmpty) {
-      final converted = await LyricsService.instance.convertLyricsLanguage(
-        cacheId,
-        raw,
-        lang,
-        songLanguage: song.language,
-      );
-      if (!mounted) return;
-      parsed = LyricsService.instance.parseLines(converted);
-    }
+    final durSecs = song.duration ?? context.read<PlayerProvider>().audio.duration?.inSeconds;
+    final parsed = (raw != null && raw.trim().isNotEmpty)
+        ? LyricsService.instance.parseLines(raw, totalDurationSeconds: durSecs)
+        : const <LrcLine>[];
 
-    _lyricsCacheByLang[lang] = parsed;
     _lyricKeys.clear();
     _lastScrolledLyricIdx = -1;
     setState(() {
       _lyricsLines = parsed;
       _lyricsLoading = false;
     });
+  }
+
+  Future<void> _copyLyrics(Song song) async {
+    if (_lyricsLines.isEmpty) return;
+    final plain = LyricsService.instance.toPlainText(_lyricsLines);
+    await Clipboard.setData(ClipboardData(text: '${song.name}\n\n$plain'));
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      'Original lyrics copied to clipboard',
+      icon: Icons.copy_rounded,
+    );
   }
 
   void _scrollLyricToCenter(int activeIdx) {
@@ -851,37 +837,40 @@ class _PlayerScreenState extends State<PlayerScreen>
     required bool isLandscape,
   }) {
     final hasTimestamps = _lyricsLines.any((l) => l.timestamp != null);
+    final isAutoTimed = _lyricsLines.isNotEmpty && _lyricsLines.first.isEstimated;
 
-    final languageChips = Wrap(
-      spacing: 6,
-      runSpacing: 6,
+    final statusAndActions = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        LyricsLanguage.hinglish,
-        LyricsLanguage.english,
-        LyricsLanguage.hindi,
-        LyricsLanguage.original,
-      ].map((lang) {
-        final selected = _lyricsLang == lang;
-        return ChoiceChip(
-          visualDensity: VisualDensity.compact,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          label: Text(
-            lang.label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+        if (_lyricsLines.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: (isAutoTimed ? Colors.amberAccent : Colors.greenAccent)
+                  .withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: (isAutoTimed ? Colors.amberAccent : Colors.greenAccent)
+                    .withValues(alpha: 0.45),
+              ),
+            ),
+            child: Text(
+              isAutoTimed ? 'AUTO SYNC' : 'ORIGINAL SYNC',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: isAutoTimed ? Colors.amberAccent : Colors.greenAccent,
+              ),
             ),
           ),
-          selected: selected,
-          selectedColor: theme.preset.primary.withValues(alpha: 0.42),
-          backgroundColor: Colors.white.withValues(alpha: 0.07),
-          side: BorderSide(
-            color: selected ? theme.preset.primary : Colors.white12,
+        if (_lyricsLines.isNotEmpty)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Copy Lyrics',
+            icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white70),
+            onPressed: () => _copyLyrics(song),
           ),
-          onSelected: (_) => _loadLyricsForLang(song, lang),
-        );
-      }).toList(),
+      ],
     );
 
     final lyricsReader = _lyricsLoading
@@ -890,8 +879,8 @@ class _PlayerScreenState extends State<PlayerScreen>
               size: isLandscape ? 54 : 64,
               primaryColor: theme.preset.primary,
               secondaryColor: theme.preset.secondary,
-              label: 'Generating ${_lyricsLang.label} lyrics...',
-              sublabel: 'Syncing timestamps with music',
+              label: 'Loading original lyrics...',
+              sublabel: 'Syncing beat timings',
             ),
           )
         : _lyricsLines.isEmpty
@@ -906,15 +895,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Lyrics not found for this track yet.',
+                  'Original lyrics not found for this track yet.',
                   style: TextStyle(color: Colors.white70, fontSize: 13.5),
                 ),
                 const SizedBox(height: 10),
                 FilledButton.tonalIcon(
-                  onPressed: () {
-                    _lyricsCacheByLang.clear();
-                    _loadLyricsForLang(song, _lyricsLang);
-                  },
+                  onPressed: () => _loadOriginalLyrics(song),
                   icon: const Icon(Icons.refresh_rounded, size: 17),
                   label: const Text('Retry Lyrics'),
                 ),
@@ -1143,9 +1129,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            languageChips,
                             const SizedBox(height: 8),
+                            statusAndActions,
+                            const SizedBox(height: 6),
                             _ProgressBar(
                               audio: provider.audio,
                               onSeek: (pos) => provider.seek(pos),
@@ -1266,9 +1252,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ],
                       ),
                     ),
+                    statusAndActions,
                     TextButton.icon(
                       style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
                         minimumSize: const Size(0, 26),
                       ),
                       onPressed: _toggleLyricsPage,
@@ -1284,8 +1271,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                languageChips,
               ],
             ),
           ),

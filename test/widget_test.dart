@@ -39,21 +39,23 @@ void main() {
     expect(song.isLocal, isFalse);
   });
 
-  test('LyricsService parses LRC timestamps and preserves Roman Hinglish', () async {
+  test('LyricsService parses LRC timestamps & generates auto timings for plain original lyrics', () {
     const rawLrc = '[00:12.50] Tere jaisi hoor na koi\n[00:16.00] Tum mile gul khile';
     final lines = LyricsService.instance.parseLines(rawLrc);
     expect(lines.length, 2);
     expect(lines.first.timestamp, const Duration(seconds: 12, milliseconds: 500));
     expect(lines.first.text, 'Tere jaisi hoor na koi');
+    expect(lines.first.isEstimated, isFalse);
 
-    final hinglish = await LyricsService.instance.convertLyricsLanguage(
-      'test_roman',
-      rawLrc,
-      LyricsLanguage.hinglish,
-      songLanguage: 'hindi',
+    const plainLyrics = 'Line one\nLine two\nLine three';
+    final estimated = LyricsService.instance.parseLines(
+      plainLyrics,
+      totalDurationSeconds: 180,
     );
-    expect(hinglish, contains('Tere jaisi hoor na koi'));
-    expect(hinglish, contains('[00:12.50]'));
+    expect(estimated.length, 3);
+    expect(estimated.first.isEstimated, isTrue);
+    expect(estimated.first.timestamp, isNotNull);
+    expect(LyricsService.instance.toPlainText(estimated), plainLyrics);
   });
 
   testWidgets('SongTile displays metadata without overflow at large text scale', (

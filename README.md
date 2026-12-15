@@ -52,7 +52,7 @@
 - **Full-Queue Hardware Controls & Drag Reorder**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds **Next / Previous**, Lock-Screen artwork, real-time two-way **System Volume Sync** (`MPVolumeView` on iOS + `ContentObserver` on Android), plus **Drag-and-Drop Queue Reordering**, **Play Next**, and long-press **Song Actions**.
 - **Sleep Timer & Playback Speed (`SleepSpeedSheet`)**: Set countdown sleep timers (`10m`–`60m` or *End of Track*) with a **smooth 3s volume fade-out** before pausing, and tune playback speed (`0.75x` – `1.5x`).
 - **Recently Played & Listening Insights**: Tracks your **Recently Played** jump-back-in strip plus live play count, listening minutes, and offline vault stats inside `FavoritesBody`.
-- **Instagram-Style Swipeable Live Karaoke Lyrics (`Hinglish` • `English` • `Hindi` • `Original`)**: Swipe Right → Left directly inside `PlayerScreen` to open live LRC karaoke lyrics (`Hinglish` default with smart Roman-Hindi detection to preserve original Bollywood phrasing without re-translation lag), featuring real-time neon gradient fill (`ShaderMask`), exact `GlobalKey` auto-scroll centering, clean `...` overflow truncation, and tap-to-seek.
+- **Instagram-Style Swipeable Live Original Karaoke Lyrics (`PlayerScreen` & `SyncedLyricsSheet`)**: Swipe Right → Left directly inside `PlayerScreen` to view original synced LRC lyrics (`LRCLIB` + JioSaavn fallback). If a track only has plain lyrics without timestamps, `LyricsService.parseLines` automatically generates smooth beat timings (`AUTO SYNC`) so neon gradient word fill (`ShaderMask`), `GlobalKey` centered auto-scroll, tap-to-seek, and 1-tap **Copy Lyrics** work on every song.
 - **Ear Care & Soft Sound Mode**: Protects hearing during extended headphone/earbud sessions with a gentle warm gain curve (`0.78`), **840ms smooth soft fade-in** on play/resume, automatic headphone **safe max volume cap** (`70%` default, adjustable `45%–100%` in Settings), and an Android hardware `Equalizer` softening harsh `>= 3.5 kHz` highs by `-4 dB`.
 - **Multi-Device Audio Output Picker (`AudioOutputSheet`)**: Lists all connected devices (*Phone Speaker*, *AirPods*, *Bluetooth Buds*, *Wired Headphones*, *iOS AirPlay Picker*) so you can route playback to a specific device or use Auto mode.
 - **Smart Call Handling**: Uses iOS CallKit (`CXCallObserver`) + `AudioSession` interruptions to **auto-pause** on incoming/outgoing calls and **auto-resume** when the call ends—staying paused if you manually stopped music before answering.
@@ -83,7 +83,7 @@ lib/
 │   ├── api_service.dart              # Dio client, 1-based endpoints, retries & ApiProgress
 │   ├── audio_route_service.dart      # Multi-device output, volume sync & call stream
 │   ├── download_service.dart         # Permanent .mp3 + thumb + lyrics catalog manager
-│   ├── lyrics_service.dart           # Auto LRCLIB synced lyrics + Hindi/Hinglish/English
+│   ├── lyrics_service.dart           # Auto LRCLIB original lyrics & synthetic beat timing
 │   ├── permission_service.dart       # Post-startup & just-in-time permissions
 │   └── result.dart                   # Type-safe Result<T> wrapper
 ├── data/
@@ -113,7 +113,7 @@ lib/
     ├── song_actions_sheet.dart       # Long-press Play Next / Queue / Lyrics / Offline actions
     ├── song_artwork.dart             # Offline-first local thumbnail / CachedNetworkImage
     ├── song_tile.dart                # Numbered neon track card with progress & actions
-    └── synced_lyrics_sheet.dart      # Live karaoke LRC viewer (Hinglish/Hindi/English)
+    └── synced_lyrics_sheet.dart      # Live karaoke LRC viewer (Original + Auto Sync + Copy)
 ```
 
 ---

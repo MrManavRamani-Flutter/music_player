@@ -113,7 +113,7 @@ Future<void> showSongActionsSheet(
               ListTile(
                 dense: true,
                 leading: Icon(Icons.lyrics_rounded, color: theme.preset.primary),
-                title: const Text('Live Synced Lyrics (Hinglish / EN / HI)'),
+                title: const Text('Live Synced Lyrics'),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   showSyncedLyricsSheet(context, song);
