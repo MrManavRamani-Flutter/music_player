@@ -156,3 +156,4 @@ jobs:
             - **Android (`FriendMusic-Android.apk`)**: Download directly on Android and install.
             - **iOS (`FriendMusic-iOS-sideload.ipa` / `FriendMusic-iOS-signed.ipa`)**:
               - Install directly onto your iPhone without App Store using **Sideloadly**, **AltStore**, **SideStore**, or from Mac via `./scripts/release_cli.sh ios`.
+

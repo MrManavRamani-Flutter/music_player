@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'core/api_service.dart';
 import 'providers/library_provider.dart';
 import 'providers/player_provider.dart';
 import 'providers/search_provider.dart';
@@ -13,16 +12,15 @@ class FriendMusicApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ApiService.instance.warmUp();
     final repo = MusicRepository();
 
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => LibraryProvider()..init()),
+        ChangeNotifierProvider(create: (_) => LibraryProvider()),
         ChangeNotifierProxyProvider<LibraryProvider, SearchProvider>(
-          create: (_) => SearchProvider(repo)..init(),
+          create: (_) => SearchProvider(repo),
           update: (_, library, search) {
-            final sp = search ?? (SearchProvider(repo)..init());
+            final sp = search ?? SearchProvider(repo);
             sp.onTrendingLoaded = (songs) {
               library.syncDefaultTrendingOffline(songs);
             };

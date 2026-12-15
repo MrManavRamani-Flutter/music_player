@@ -50,9 +50,8 @@ class SearchProvider extends ChangeNotifier {
     receivePercentage = null;
   }
 
-  /// Loads cached songs immediately from SharedPreferences (0ms),
-  /// then fetches fresh songs in fast 10-song chunks.
-  Future<void> init() async {
+  /// Fast local-only startup preload from SharedPreferences (0 network wait).
+  Future<void> loadLocalCache() async {
     final cached = await repo.getCachedDefaultSongs();
     final last = await repo.getLastQuery();
     final initial = (last != null && last.trim().isNotEmpty) ? last : 'trending';
@@ -64,10 +63,20 @@ class SearchProvider extends ChangeNotifier {
       if (initial.toLowerCase() == 'trending') {
         onTrendingLoaded?.call(songs);
       }
-      await _performSearch(initial, silent: true);
-    } else {
-      await _performSearch(initial);
     }
+  }
+
+  /// Starts API sync in the background for HomeScreen without blocking SplashScreen.
+  Future<void> syncFromApiInBackground() async {
+    final target = query.trim().isNotEmpty ? query.trim() : 'trending';
+    await _performSearch(target, silent: songs.isNotEmpty);
+  }
+
+  /// Loads cached songs immediately from SharedPreferences (0ms),
+  /// then fetches fresh songs in fast 10-song chunks.
+  Future<void> init() async {
+    await loadLocalCache();
+    await syncFromApiInBackground();
   }
 
   void setQuery(String q) {
