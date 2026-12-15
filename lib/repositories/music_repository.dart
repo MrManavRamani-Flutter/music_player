@@ -11,12 +11,14 @@ class MusicRepository {
 
   static const String _lastQueryKey = 'last_query';
   static const String _cachedSongsKey = 'cached_default_songs';
+  static const String _queryCachePrefix = 'cached_query_songs_v1_';
 
   Future<Result<List<Song>>> searchSongs(
     String q, {
     int page = 0,
     int limit = 20,
     CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
     bool useCache = true,
   }) async {
     final res = await _api.searchSongs(
@@ -24,6 +26,7 @@ class MusicRepository {
       page: page,
       limit: limit,
       cancelToken: cancelToken,
+      onProgress: onProgress,
       useCache: useCache,
     );
     if (!res.ok) return Result.error(res.error ?? 'Unknown error');
@@ -123,6 +126,33 @@ class MusicRepository {
     try {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(_cachedSongsKey);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((m) => Song.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  String _queryKey(String query) =>
+      '$_queryCachePrefix${query.trim().toLowerCase()}';
+
+  Future<void> cacheSongsForQuery(String query, List<Song> songs) async {
+    if (query.trim().isEmpty || songs.isEmpty) return;
+    final sp = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(songs.take(30).map((s) => s.toJson()).toList());
+    await sp.setString(_queryKey(query), encoded);
+  }
+
+  Future<List<Song>> getCachedSongsForQuery(String query) async {
+    if (query.trim().isEmpty) return [];
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_queryKey(query));
       if (raw == null || raw.isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {

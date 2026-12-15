@@ -5,6 +5,20 @@ import 'package:flutter/foundation.dart';
 
 import 'result.dart';
 
+class ApiProgress {
+  final int receivedBytes;
+  final int totalBytes;
+
+  const ApiProgress(this.receivedBytes, this.totalBytes);
+
+  /// Returns real fraction 0.0..1.0 if server provided Content-Length (> 0),
+  /// otherwise null (chunked transfer encoding).
+  double? get fraction =>
+      totalBytes > 0 ? (receivedBytes / totalBytes).clamp(0.0, 1.0) : null;
+
+  int? get percentage => fraction != null ? (fraction! * 100).round() : null;
+}
+
 class _CacheEntry {
   final Map<String, dynamic> data;
   final DateTime expiresAt;
@@ -20,7 +34,7 @@ class ApiService {
       BaseOptions(
         baseUrl: _base,
         connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 25),
         sendTimeout: const Duration(seconds: 10),
         persistentConnection: true,
         headers: const {
@@ -38,7 +52,7 @@ class ApiService {
   late final Dio _dio;
 
   final Map<String, _CacheEntry> _memoryCache = {};
-  static const Duration _defaultCacheTtl = Duration(minutes: 10);
+  static const Duration _defaultCacheTtl = Duration(minutes: 15);
 
   String _cacheKey(String path, Map<String, dynamic>? query) {
     if (query == null || query.isEmpty) return path;
@@ -119,6 +133,7 @@ class ApiService {
     String path, {
     Map<String, dynamic>? queryParameters,
     CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
     int retries = 2,
     bool useCache = true,
     Duration cacheTtl = _defaultCacheTtl,
@@ -128,6 +143,7 @@ class ApiService {
       final cached = _memoryCache[key];
       if (cached != null && cached.isValid) {
         if (kDebugMode) log('⚡ CACHE HIT → $key');
+        onProgress?.call(const ApiProgress(1, 1));
         return Result.success(cached.data);
       }
     }
@@ -142,6 +158,9 @@ class ApiService {
           path,
           queryParameters: queryParameters,
           cancelToken: cancelToken,
+          onReceiveProgress: (received, total) {
+            onProgress?.call(ApiProgress(received, total));
+          },
         );
 
         _logResponse(res);
@@ -194,11 +213,13 @@ class ApiService {
   Future<Result<Map<String, dynamic>>> globalSearch(
     String query, {
     CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
   }) =>
       getJson(
         '/search',
         queryParameters: {'query': query},
         cancelToken: cancelToken,
+        onProgress: onProgress,
       );
 
   Future<Result<Map<String, dynamic>>> searchSongs(
@@ -206,12 +227,14 @@ class ApiService {
     int page = 0,
     int limit = 20,
     CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
     bool useCache = true,
   }) =>
       getJson(
         '/search/songs',
         queryParameters: {'query': query, 'page': page, 'limit': limit},
         cancelToken: cancelToken,
+        onProgress: onProgress,
         useCache: useCache,
       );
 

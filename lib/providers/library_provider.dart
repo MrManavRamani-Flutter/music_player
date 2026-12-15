@@ -11,12 +11,22 @@ class LibraryProvider extends ChangeNotifier {
   static const String _songsKey = 'song_library_store_v1';
   static const String _manualFavsKey = 'song_manual_favorites_v1';
   static const int autoDownloadThreshold = 3;
+  static const int defaultTrendingDownloadCount = 25;
 
   final Map<String, int> _playCounts = {};
   final Map<String, Song> _songsById = {};
   final Set<String> _manualFavorites = {};
   final Map<String, String> _localPathsByName = {};
   final Set<String> _autoDownloadingIds = {};
+  final Map<String, double> _downloadProgressById = {};
+
+  // Default Top Trending offline sync state
+  bool isSyncingTrendingOffline = false;
+  bool _cancelTrendingSync = false;
+  bool _hasStartedTrendingSync = false;
+  int trendingTotalCount = 0;
+  int trendingCompletedCount = 0;
+  final Map<String, double> _trendingTrackFractions = {};
 
   String? lastAutoDownloadedMessage;
   bool _initialized = false;
@@ -90,12 +100,30 @@ class LibraryProvider extends ChangeNotifier {
 
   bool isDownloaded(Song song) => getLocalPathForSong(song) != null;
 
-  bool isAutoDownloading(String songId) =>
-      _autoDownloadingIds.contains(songId);
+  bool isDownloading(String songId) =>
+      _autoDownloadingIds.contains(songId) ||
+      _downloadProgressById.containsKey(songId);
 
-  /// Priority-ordered favorites list:
-  /// Includes songs played >= 2 times or manually favorited,
-  /// sorted by play count descending (most-listened first).
+  /// Real byte-level progress (0.0..1.0) or null if unknown / not downloading.
+  double? downloadProgressFor(String songId) {
+    final val = _downloadProgressById[songId];
+    if (val == null || val < 0) return null;
+    return val;
+  }
+
+  /// Real overall progress (0.0..1.0) for the default 25 trending offline sync.
+  double get trendingSyncProgress {
+    if (trendingTotalCount <= 0) return 0.0;
+    final activeSum = _trendingTrackFractions.values.fold<double>(
+      0.0,
+      (sum, v) => sum + v.clamp(0.0, 1.0),
+    );
+    return ((trendingCompletedCount + activeSum) / trendingTotalCount)
+        .clamp(0.0, 1.0);
+  }
+
+  int get trendingSyncPercent => (trendingSyncProgress * 100).round();
+
   List<Song> get priorityFavorites {
     final ids = <String>{
       ..._manualFavorites,
@@ -104,10 +132,7 @@ class LibraryProvider extends ChangeNotifier {
           .map((e) => e.key),
     };
 
-    final list = ids
-        .map((id) => _songsById[id])
-        .whereType<Song>()
-        .toList();
+    final list = ids.map((id) => _songsById[id]).whereType<Song>().toList();
 
     list.sort((a, b) {
       final countCmp = playCountFor(b.id).compareTo(playCountFor(a.id));
@@ -129,6 +154,127 @@ class LibraryProvider extends ChangeNotifier {
     }
     notifyListeners();
     await _persist();
+  }
+
+  /// Downloads a single song while tracking real byte-level progress.
+  Future<String?> downloadSongWithProgress(Song song) async {
+    final url = song.bestAudio;
+    if (url == null || url.isEmpty) return null;
+
+    _downloadProgressById[song.id] = 0.0;
+    notifyListeners();
+
+    final path = await DownloadService.downloadSong(
+      url,
+      song.name,
+      onProgress: (received, total) {
+        if (total > 0) {
+          _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
+        } else {
+          _downloadProgressById[song.id] = -1.0;
+        }
+        notifyListeners();
+      },
+    );
+
+    _downloadProgressById.remove(song.id);
+    if (path != null) {
+      final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
+      _localPathsByName[key] = path;
+      _songsById[song.id] = song;
+      unawaited(_persist());
+    }
+    notifyListeners();
+    return path;
+  }
+
+  /// Progressively downloads the top 25 trending songs in small batches (2 at a time)
+  /// so default trending music is ready for instant offline playback.
+  Future<void> syncDefaultTrendingOffline(
+    List<Song> trendingSongs, {
+    int targetCount = defaultTrendingDownloadCount,
+  }) async {
+    if (_hasStartedTrendingSync || isSyncingTrendingOffline) return;
+    if (!_initialized) await init();
+
+    final targets = trendingSongs
+        .where((s) => !s.isLocal && s.bestAudio != null && s.bestAudio!.isNotEmpty)
+        .take(targetCount)
+        .toList();
+
+    if (targets.isEmpty) return;
+
+    final pending = targets.where((s) => !isDownloaded(s)).toList();
+    if (pending.isEmpty) {
+      _hasStartedTrendingSync = true;
+      return;
+    }
+
+    _hasStartedTrendingSync = true;
+    _cancelTrendingSync = false;
+    isSyncingTrendingOffline = true;
+    trendingTotalCount = targets.length;
+    trendingCompletedCount = targets.length - pending.length;
+    _trendingTrackFractions.clear();
+    notifyListeners();
+
+    // Process 2 downloads concurrently to stay fast without choking bandwidth
+    int cursor = 0;
+    Future<void> worker() async {
+      while (!_cancelTrendingSync) {
+        if (cursor >= pending.length) break;
+        final song = pending[cursor++];
+        if (isDownloaded(song)) {
+          trendingCompletedCount++;
+          notifyListeners();
+          continue;
+        }
+
+        _autoDownloadingIds.add(song.id);
+        _downloadProgressById[song.id] = 0.0;
+        _trendingTrackFractions[song.id] = 0.0;
+        notifyListeners();
+
+        final savedPath = await DownloadService.downloadSong(
+          song.bestAudio!,
+          song.name,
+          onProgress: (received, total) {
+            if (total > 0) {
+              final frac = (received / total).clamp(0.0, 1.0);
+              _downloadProgressById[song.id] = frac;
+              _trendingTrackFractions[song.id] = frac;
+              notifyListeners();
+            }
+          },
+        );
+
+        _autoDownloadingIds.remove(song.id);
+        _downloadProgressById.remove(song.id);
+        _trendingTrackFractions.remove(song.id);
+
+        if (savedPath != null) {
+          final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
+          _localPathsByName[key] = savedPath;
+          _songsById[song.id] = song;
+          trendingCompletedCount++;
+        }
+        notifyListeners();
+      }
+    }
+
+    await Future.wait([worker(), worker()]);
+
+    isSyncingTrendingOffline = false;
+    _trendingTrackFractions.clear();
+    notifyListeners();
+    unawaited(_persist());
+  }
+
+  void cancelTrendingSync() {
+    _cancelTrendingSync = true;
+    isSyncingTrendingOffline = false;
+    _trendingTrackFractions.clear();
+    notifyListeners();
   }
 
   /// Records a play for [song], updates priority favorites,
@@ -155,10 +301,22 @@ class LibraryProvider extends ChangeNotifier {
     if (url == null || url.isEmpty) return;
 
     _autoDownloadingIds.add(song.id);
+    _downloadProgressById[song.id] = 0.0;
     notifyListeners();
 
-    final savedPath = await DownloadService.downloadSong(url, song.name);
+    final savedPath = await DownloadService.downloadSong(
+      url,
+      song.name,
+      onProgress: (received, total) {
+        if (total > 0) {
+          _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
+          notifyListeners();
+        }
+      },
+    );
+
     _autoDownloadingIds.remove(song.id);
+    _downloadProgressById.remove(song.id);
 
     if (savedPath != null) {
       final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
@@ -186,4 +344,3 @@ class LibraryProvider extends ChangeNotifier {
     }
   }
 }
-

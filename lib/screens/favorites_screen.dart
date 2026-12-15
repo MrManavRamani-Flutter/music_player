@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../core/download_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
@@ -80,25 +79,22 @@ class FavoritesScreen extends StatelessWidget {
                 final isCurrent = player.current?.id == s.id;
                 final count = library.playCountFor(s.id);
                 final downloaded = library.isDownloaded(s);
-                final isAutoDownloading = library.isAutoDownloading(s.id);
+                final isDownloading = library.isDownloading(s.id);
+                final downloadProgress = library.downloadProgressFor(s.id);
 
                 return SongTile(
                   song: s,
                   isPlaying: isCurrent,
                   playCount: count,
                   isDownloaded: downloaded,
-                  isDownloading: isAutoDownloading,
+                  isDownloading: isDownloading,
+                  downloadProgress: downloadProgress,
                   isFavorite: library.isManualFavorite(s.id),
                   onFavoriteToggle: () => library.toggleManualFavorite(s),
                   onDownload: downloaded || s.bestAudio == null
                       ? null
                       : () async {
-                          final url = s.bestAudio!;
-                          final path = await DownloadService.downloadSong(
-                            url,
-                            s.name,
-                          );
-                          await library.refreshDownloadedIndex();
+                          final path = await library.downloadSongWithProgress(s);
                           if (context.mounted && path != null) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(

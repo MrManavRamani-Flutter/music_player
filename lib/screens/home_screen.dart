@@ -4,7 +4,6 @@ import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../core/download_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
@@ -24,7 +23,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
-  final Set<String> _downloadingIds = {};
 
   @override
   void dispose() {
@@ -41,12 +39,9 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    setState(() => _downloadingIds.add(s.id));
     final library = context.read<LibraryProvider>();
-    final path = await DownloadService.downloadSong(audioUrl, s.name);
-    await library.refreshDownloadedIndex();
+    final path = await library.downloadSongWithProgress(s);
     if (!mounted) return;
-    setState(() => _downloadingIds.remove(s.id));
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -69,6 +64,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  String _formatBytesKb(int bytes) =>
+      '${(bytes / 1024).toStringAsFixed(1)} KB';
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +192,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
 
-              // Quick Priority Favorites Strip (if user has favorites / repeat listens)
+              // Real API background refresh / chunked retrieval progress bar
+              if (search.isBackgroundRefreshing || search.isRetrievingChunks)
+                _buildApiProgressBanner(search),
+
+              // Default 25 Trending Offline Sync real progress bar
+              if (library.isSyncingTrendingOffline)
+                _buildTrendingOfflineSyncBanner(library),
+
+              // Quick Priority Favorites Strip
               if (favs.isNotEmpty) _buildQuickFavoritesStrip(favs, library),
 
               const SizedBox(height: 6),
@@ -206,7 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Builder(
                     builder: (_) {
                       if (search.loading && search.songs.isEmpty) {
-                        return const Center(child: CircularProgressIndicator());
+                        return _buildInitialApiProgress(search);
                       }
                       if (search.error != null && search.songs.isEmpty) {
                         return Center(
@@ -260,24 +266,44 @@ class _HomeScreenState extends State<HomeScreen> {
                               search.songs.length + (search.loadingMore ? 1 : 0),
                           itemBuilder: (ctx, i) {
                             if (i >= search.songs.length) {
-                              return const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 16),
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
                                 child: Center(
-                                  child: CircularProgressIndicator(),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        value: search.receiveFraction,
+                                      ),
+                                      if (search.receivePercentage != null) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Loading more... ${search.receivePercentage}%',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white60,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
                                 ),
                               );
                             }
 
                             final s = search.songs[i];
                             final isCurrent = player.current?.id == s.id;
-                            final isDownloading =
-                                _downloadingIds.contains(s.id) ||
-                                library.isAutoDownloading(s.id);
+                            final isDownloading = library.isDownloading(s.id);
+                            final downloadProgress = library
+                                .downloadProgressFor(s.id);
 
                             return SongTile(
                               song: s,
                               isPlaying: isCurrent,
                               isDownloading: isDownloading,
+                              downloadProgress: downloadProgress,
                               isDownloaded: library.isDownloaded(s),
                               isFavorite: library.isManualFavorite(s.id),
                               playCount: library.playCountFor(s.id),
@@ -313,6 +339,162 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildInitialApiProgress(SearchProvider search) {
+    final pct = search.receivePercentage;
+    final bytesText = search.receivedBytes > 0
+        ? (search.totalBytes > 0
+              ? '${_formatBytesKb(search.receivedBytes)} / ${_formatBytesKb(search.totalBytes)}'
+              : '${_formatBytesKb(search.receivedBytes)} received')
+        : 'Connecting to server...';
+
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 32),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 56,
+              height: 56,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CircularProgressIndicator(
+                    value: search.receiveFraction,
+                    strokeWidth: 3.5,
+                    color: Colors.purpleAccent,
+                    backgroundColor: Colors.white12,
+                  ),
+                  if (pct != null)
+                    Text(
+                      '$pct%',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              pct != null ? 'Fetching songs... $pct%' : 'Fetching songs...',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              bytesText,
+              style: const TextStyle(fontSize: 12.5, color: Colors.white60),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildApiProgressBanner(SearchProvider search) {
+    final pct = search.receivePercentage;
+    final label = search.isRetrievingChunks
+        ? (pct != null
+              ? 'Loading tracks (${search.songs.length}/${SearchProvider.targetInitialCount}) • $pct%'
+              : 'Loaded ${search.songs.length} tracks • fetching more...')
+        : (pct != null
+              ? 'Updating library • $pct%'
+              : (search.receivedBytes > 0
+                    ? 'Updating library • ${_formatBytesKb(search.receivedBytes)}'
+                    : 'Refreshing library...'));
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: search.receiveFraction,
+              minHeight: 3,
+              color: Colors.purpleAccent,
+              backgroundColor: Colors.white12,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Colors.white60),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTrendingOfflineSyncBanner(LibraryProvider library) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.deepPurpleAccent.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: Colors.purpleAccent.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.offline_bolt_rounded,
+            size: 18,
+            color: Colors.amberAccent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Saving top trending offline: ${library.trendingCompletedCount}/${library.trendingTotalCount} (${library.trendingSyncPercent}%)',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: library.trendingSyncProgress,
+                    minHeight: 4,
+                    color: Colors.amberAccent,
+                    backgroundColor: Colors.white12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: 'Stop offline sync',
+            icon: const Icon(Icons.close, size: 16, color: Colors.white70),
+            onPressed: library.cancelTrendingSync,
+          ),
+        ],
       ),
     );
   }

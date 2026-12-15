@@ -7,14 +7,16 @@ A modern Flutter music streaming and offline download application built with Mat
 ## ✨ Features
 
 ### 🔍 Search & Discovery
-- **Instant Startup Preloading**: Warms up the API on app launch and loads cached default songs from `shared_preferences` immediately (`0 ms` wait) while refreshing fresh tracks in the background.
-- **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
+- **Instant Startup Preloading**: Warms up the API on app launch and loads cached default & per-query songs from `shared_preferences` immediately (`0 ms` wait) while refreshing fresh tracks in the background.
+- **Fast Chunked Retrieval & Real API Progress**: Fetches an initial 10-song batch for instant display and retrieves remaining tracks incrementally (up to 30 songs) with real byte-level HTTP receive progress (`%` / KB received) via `Dio`.
+- **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, 15-minute in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
 - **Debounced Live Search & Pagination**: Search songs and artists in real time with a 300 ms debounce, infinite-scroll pagination, and pull-to-refresh support.
 - **Quick Category & Chart Chips**: Browse curated genres, charts, playlists, and top artists loaded from `assets/categories.json` (e.g., *India Superhits Top 50*, *Trending Today*, *Best of Romance Hindi*, *Arijit Singh*, *Best of 90s*).
 
 ### ❤️ Priority Favorites & Smart Auto-Download
+- **Default Top 25 Trending Offline Sync**: Automatically syncs the top 25 trending songs in the background (2 concurrent downloads) with real-time percentage progress so default music plays offline immediately.
 - **Listen-Count Priority Favorites (`FavoritesScreen`)**: Automatically tracks how many times each song is played and ranks your most-listened tracks (2+ plays or manually ❤️ favorited) in priority order, with a quick-play strip on the home screen.
-- **3-Play Auto-Download**: Automatically downloads any song for offline listening as soon as you play it **3 times** (if not already downloaded).
+- **3-Play Auto-Download**: Automatically downloads any song for offline listening as soon as you play it **3 times** (if not already downloaded), with real per-song download percentage progress.
 - **Offline-First Playback**: Automatically plays from the local `.mp3` file when a song is already downloaded, eliminating buffering and saving mobile data.
 
 ### 🎧 Audio Player & Queue Management

@@ -7,7 +7,6 @@ import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../core/download_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
@@ -28,7 +27,6 @@ class _PlayerScreenState extends State<PlayerScreen>
   StreamSubscription<Duration?>? _durationSub;
 
   bool _isBuffering = false;
-  bool _downloading = false;
 
   @override
   void initState() {
@@ -109,12 +107,9 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
-    setState(() => _downloading = true);
     final library = context.read<LibraryProvider>();
-    final path = await DownloadService.downloadSong(url, song.name);
-    await library.refreshDownloadedIndex();
+    final path = await library.downloadSongWithProgress(song);
     if (!mounted) return;
-    setState(() => _downloading = false);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -175,22 +170,48 @@ class _PlayerScreenState extends State<PlayerScreen>
               onPressed: () => library.toggleManualFavorite(current),
             ),
           if (current != null && !current.isLocal)
-            _downloading
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12),
+            library.isDownloading(current.id)
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      width: 28,
+                      height: 28,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: library.downloadProgressFor(current.id),
+                            strokeWidth: 2.2,
+                            color: Colors.purpleAccent,
+                          ),
+                          if (library.downloadProgressFor(current.id) != null)
+                            Text(
+                              '${(library.downloadProgressFor(current.id)! * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 8,
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   )
                 : IconButton(
-                    tooltip: 'Download Song',
-                    icon: const Icon(
-                      Icons.download_rounded,
-                      color: Colors.white,
+                    tooltip: library.isDownloaded(current)
+                        ? 'Downloaded Offline'
+                        : 'Download Song',
+                    icon: Icon(
+                      library.isDownloaded(current)
+                          ? Icons.offline_pin_rounded
+                          : Icons.download_rounded,
+                      color: library.isDownloaded(current)
+                          ? Colors.greenAccent
+                          : Colors.white,
                     ),
-                    onPressed: () => _downloadCurrent(current),
+                    onPressed: library.isDownloaded(current)
+                        ? null
+                        : () => _downloadCurrent(current),
                   ),
           IconButton(
             tooltip: 'Shuffle',

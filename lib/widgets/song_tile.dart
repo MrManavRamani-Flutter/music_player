@@ -10,6 +10,7 @@ class SongTile extends StatelessWidget {
   final VoidCallback? onFavoriteToggle;
   final bool isPlaying;
   final bool isDownloading;
+  final double? downloadProgress;
   final bool isDownloaded;
   final bool isFavorite;
   final int playCount;
@@ -21,6 +22,7 @@ class SongTile extends StatelessWidget {
     this.onFavoriteToggle,
     this.isPlaying = false,
     this.isDownloading = false,
+    this.downloadProgress,
     this.isDownloaded = false,
     this.isFavorite = false,
     this.playCount = 0,
@@ -163,12 +165,31 @@ class SongTile extends StatelessWidget {
                   tooltip: 'Favorite',
                 ),
               if (isDownloading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    width: 32,
+                    height: 32,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CircularProgressIndicator(
+                          value: downloadProgress,
+                          strokeWidth: 2.5,
+                          color: Colors.purpleAccent,
+                          backgroundColor: Colors.white12,
+                        ),
+                        if (downloadProgress != null)
+                          Text(
+                            '${(downloadProgress! * 100).round()}%',
+                            style: const TextStyle(
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 )
               else if (onDownload != null && !isDownloaded)

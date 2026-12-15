@@ -19,7 +19,16 @@ class FriendMusicApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => LibraryProvider()..init()),
-        ChangeNotifierProvider(create: (_) => SearchProvider(repo)..init()),
+        ChangeNotifierProxyProvider<LibraryProvider, SearchProvider>(
+          create: (_) => SearchProvider(repo)..init(),
+          update: (_, library, search) {
+            final sp = search ?? (SearchProvider(repo)..init());
+            sp.onTrendingLoaded = (songs) {
+              library.syncDefaultTrendingOffline(songs);
+            };
+            return sp;
+          },
+        ),
         ChangeNotifierProxyProvider<LibraryProvider, PlayerProvider>(
           create: (_) => PlayerProvider(),
           update: (_, library, player) =>
