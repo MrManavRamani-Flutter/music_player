@@ -206,6 +206,7 @@ class DownloadService {
   static Future<Song?> downloadSongComplete(
     Song song, {
     void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     final catalog = await loadOfflineCatalog();
     final safeNameKey = sanitizeFileName(song.name).toLowerCase();
@@ -267,8 +268,15 @@ class DownloadService {
         await _dio.download(
           audioUrl,
           savePath,
+          cancelToken: cancelToken,
           onReceiveProgress: onProgress,
         );
+      }
+
+      if (cancelToken?.isCancelled ?? false) {
+        final partial = File(savePath);
+        if (await partial.exists()) await partial.delete();
+        return null;
       }
 
       // Download cover thumbnail + fetch lyrics in parallel
@@ -302,6 +310,15 @@ class DownloadService {
       await saveOfflineCatalog(catalog);
 
       return savedSong;
+    } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        final folder = await getMusicDirectory();
+        final partial = File('${folder.path}/${sanitizeFileName(song.name)}.mp3');
+        if (await partial.exists()) await partial.delete();
+        return null;
+      }
+      debugPrint('Download error: $e');
+      return null;
     } catch (e) {
       debugPrint('Download error: $e');
       return null;

@@ -1,16 +1,34 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/download_service.dart';
 import '../model/song.dart';
 
+class ActiveDownloadItem {
+  final Song song;
+  final double? progress; // null when indeterminate or waiting in queue
+  final bool isQueued;
+  final bool isAutoSync;
+
+  const ActiveDownloadItem({
+    required this.song,
+    this.progress,
+    this.isQueued = false,
+    this.isAutoSync = false,
+  });
+}
+
 class LibraryProvider extends ChangeNotifier {
   static const String _countsKey = 'song_play_counts_v1';
   static const String _songsKey = 'song_library_store_v1';
   static const String _manualFavsKey = 'song_manual_favorites_v1';
+  static const String _autoTrendingPrefKey = 'auto_sync_trending_enabled_v1';
+  static const String _auto3PlayPrefKey = 'auto_download_3play_enabled_v1';
+
   static const int autoDownloadThreshold = 3;
   static const int defaultTrendingDownloadCount = 25;
 
@@ -22,8 +40,17 @@ class LibraryProvider extends ChangeNotifier {
   final Map<String, Song> _offlineById = {};
   final Map<String, Song> _offlineByName = {};
 
+  // Active & queued downloads tracking
   final Set<String> _autoDownloadingIds = {};
+  final Map<String, Song> _activeSongsById = {};
   final Map<String, double> _downloadProgressById = {};
+  final Map<String, CancelToken> _cancelTokensById = {};
+  final List<Song> _pendingAutoQueue = [];
+  List<Song> _lastTrendingPool = [];
+
+  // User-controllable auto-download settings
+  bool autoSyncTrendingEnabled = true;
+  bool autoDownloadOnThreePlays = true;
 
   // Default Top Trending offline sync state
   bool isSyncingTrendingOffline = false;
@@ -39,9 +66,47 @@ class LibraryProvider extends ChangeNotifier {
   bool get initialized => _initialized;
   List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
 
+  /// Separate list of all currently downloading + queued songs for UI display.
+  List<ActiveDownloadItem> get activeDownloads {
+    final items = <ActiveDownloadItem>[];
+    final seenIds = <String>{};
+
+    for (final entry in _activeSongsById.entries) {
+      seenIds.add(entry.key);
+      final rawProg = _downloadProgressById[entry.key];
+      items.add(
+        ActiveDownloadItem(
+          song: entry.value,
+          progress: (rawProg != null && rawProg >= 0) ? rawProg : null,
+          isQueued: false,
+          isAutoSync: _autoDownloadingIds.contains(entry.key),
+        ),
+      );
+    }
+
+    for (final s in _pendingAutoQueue) {
+      if (!seenIds.contains(s.id) && !isDownloaded(s)) {
+        seenIds.add(s.id);
+        items.add(
+          ActiveDownloadItem(
+            song: s,
+            progress: 0.0,
+            isQueued: true,
+            isAutoSync: true,
+          ),
+        );
+      }
+    }
+
+    return items;
+  }
+
   Future<void> init() async {
     if (_initialized) return;
     final sp = await SharedPreferences.getInstance();
+
+    autoSyncTrendingEnabled = sp.getBool(_autoTrendingPrefKey) ?? true;
+    autoDownloadOnThreePlays = sp.getBool(_auto3PlayPrefKey) ?? true;
 
     final countsRaw = sp.getString(_countsKey);
     if (countsRaw != null && countsRaw.isNotEmpty) {
@@ -75,6 +140,49 @@ class LibraryProvider extends ChangeNotifier {
     await refreshDownloadedIndex();
     _initialized = true;
     notifyListeners();
+  }
+
+  Future<void> setAutoSyncTrendingEnabled(bool enabled) async {
+    autoSyncTrendingEnabled = enabled;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_autoTrendingPrefKey, enabled);
+
+    if (!enabled) {
+      cancelTrendingSync();
+    } else {
+      if (_lastTrendingPool.isNotEmpty) {
+        unawaited(
+          syncDefaultTrendingOffline(_lastTrendingPool, forceResume: true),
+        );
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<void> setAutoDownloadOnThreePlays(bool enabled) async {
+    autoDownloadOnThreePlays = enabled;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_auto3PlayPrefKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> togglePauseResumeTrendingSync() async {
+    await setAutoSyncTrendingEnabled(!autoSyncTrendingEnabled);
+  }
+
+  Future<int> getTotalOfflineBytes() async {
+    int total = 0;
+    for (final s in _downloadedCatalog) {
+      if (s.localPath != null) {
+        final f = File(s.localPath!);
+        if (await f.exists()) total += await f.length();
+      }
+      if (s.localImagePath != null && s.localImagePath!.isNotEmpty) {
+        final tf = File(s.localImagePath!);
+        if (await tf.exists()) total += await tf.length();
+      }
+    }
+    return total;
   }
 
   Future<void> refreshDownloadedIndex() async {
@@ -126,8 +234,6 @@ class LibraryProvider extends ChangeNotifier {
     );
   }
 
-  /// Replaces/enriches an API Song with permanently stored offline audio,
-  /// local thumbnail, and saved lyrics if already downloaded.
   Song resolveOffline(Song song) {
     final byId = song.id.isNotEmpty ? _offlineById[song.id] : null;
     if (byId != null) return _mergeOfflineIntoSong(song, byId);
@@ -218,17 +324,20 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   /// Downloads audio + permanent thumbnail + lyrics with real byte progress.
-  /// Never re-downloads if already permanently stored.
   Future<Song?> downloadSongWithProgress(Song song) async {
     if (isDownloaded(song)) {
       return resolveOffline(song);
     }
 
+    final token = CancelToken();
+    _cancelTokensById[song.id] = token;
+    _activeSongsById[song.id] = song;
     _downloadProgressById[song.id] = 0.0;
     notifyListeners();
 
     final saved = await DownloadService.downloadSongComplete(
       song,
+      cancelToken: token,
       onProgress: (received, total) {
         if (total > 0) {
           _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
@@ -239,6 +348,8 @@ class LibraryProvider extends ChangeNotifier {
       },
     );
 
+    _cancelTokensById.remove(song.id);
+    _activeSongsById.remove(song.id);
     _downloadProgressById.remove(song.id);
     if (saved != null) {
       await refreshDownloadedIndex();
@@ -247,6 +358,17 @@ class LibraryProvider extends ChangeNotifier {
       notifyListeners();
     }
     return saved;
+  }
+
+  void cancelSingleDownload(String songId) {
+    _cancelTokensById[songId]?.cancel();
+    _cancelTokensById.remove(songId);
+    _activeSongsById.remove(songId);
+    _downloadProgressById.remove(songId);
+    _autoDownloadingIds.remove(songId);
+    _trendingTrackFractions.remove(songId);
+    _pendingAutoQueue.removeWhere((s) => s.id == songId);
+    notifyListeners();
   }
 
   Future<bool> deleteDownloadedSong(Song song) async {
@@ -288,16 +410,24 @@ class LibraryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Progressively downloads missing trending songs in small batches (2 at a time)
-  /// with permanent thumbnails + lyrics. Skips any song already downloaded.
+  /// Progressively downloads missing trending songs in batches of 2.
+  /// Respects `autoSyncTrendingEnabled` and resumes cleanly from where stopped.
   Future<void> syncDefaultTrendingOffline(
     List<Song> trendingSongs, {
     int targetCount = defaultTrendingDownloadCount,
+    bool forceResume = false,
   }) async {
-    if (_hasStartedTrendingSync || isSyncingTrendingOffline) return;
+    if (trendingSongs.isNotEmpty) {
+      _lastTrendingPool = List<Song>.from(trendingSongs);
+    }
+
+    if (!autoSyncTrendingEnabled) return;
+    if ((_hasStartedTrendingSync && !forceResume) || isSyncingTrendingOffline) {
+      return;
+    }
     if (!_initialized) await init();
 
-    final targets = trendingSongs
+    final targets = _lastTrendingPool
         .where((s) => !s.isLocal && s.bestAudio != null && s.bestAudio!.isNotEmpty)
         .take(targetCount)
         .toList();
@@ -307,6 +437,8 @@ class LibraryProvider extends ChangeNotifier {
     final pending = targets.where((s) => !isDownloaded(s)).toList();
     if (pending.isEmpty) {
       _hasStartedTrendingSync = true;
+      _pendingAutoQueue.clear();
+      notifyListeners();
       return;
     }
 
@@ -316,26 +448,32 @@ class LibraryProvider extends ChangeNotifier {
     trendingTotalCount = targets.length;
     trendingCompletedCount = targets.length - pending.length;
     _trendingTrackFractions.clear();
+    _pendingAutoQueue
+      ..clear()
+      ..addAll(pending);
     notifyListeners();
 
-    int cursor = 0;
     Future<void> worker() async {
-      while (!_cancelTrendingSync) {
-        if (cursor >= pending.length) break;
-        final song = pending[cursor++];
+      while (!_cancelTrendingSync && autoSyncTrendingEnabled) {
+        if (_pendingAutoQueue.isEmpty) break;
+        final song = _pendingAutoQueue.removeAt(0);
         if (isDownloaded(song)) {
           trendingCompletedCount++;
           notifyListeners();
           continue;
         }
 
+        final token = CancelToken();
+        _cancelTokensById[song.id] = token;
         _autoDownloadingIds.add(song.id);
+        _activeSongsById[song.id] = song;
         _downloadProgressById[song.id] = 0.0;
         _trendingTrackFractions[song.id] = 0.0;
         notifyListeners();
 
         final saved = await DownloadService.downloadSongComplete(
           song,
+          cancelToken: token,
           onProgress: (received, total) {
             if (total > 0) {
               final frac = (received / total).clamp(0.0, 1.0);
@@ -346,7 +484,9 @@ class LibraryProvider extends ChangeNotifier {
           },
         );
 
+        _cancelTokensById.remove(song.id);
         _autoDownloadingIds.remove(song.id);
+        _activeSongsById.remove(song.id);
         _downloadProgressById.remove(song.id);
         _trendingTrackFractions.remove(song.id);
 
@@ -361,6 +501,10 @@ class LibraryProvider extends ChangeNotifier {
 
     isSyncingTrendingOffline = false;
     _trendingTrackFractions.clear();
+    if (_cancelTrendingSync || !autoSyncTrendingEnabled) {
+      // Stopped mid-way: allow resume later
+      _hasStartedTrendingSync = false;
+    }
     await refreshDownloadedIndex();
     unawaited(_persist());
   }
@@ -368,12 +512,19 @@ class LibraryProvider extends ChangeNotifier {
   void cancelTrendingSync() {
     _cancelTrendingSync = true;
     isSyncingTrendingOffline = false;
+    _hasStartedTrendingSync = false;
+    for (final id in _autoDownloadingIds.toList()) {
+      _cancelTokensById[id]?.cancel();
+      _cancelTokensById.remove(id);
+      _activeSongsById.remove(id);
+      _downloadProgressById.remove(id);
+    }
+    _autoDownloadingIds.clear();
+    _pendingAutoQueue.clear();
     _trendingTrackFractions.clear();
     notifyListeners();
   }
 
-  /// Records a play for [song], updates priority favorites,
-  /// and auto-downloads the track (audio + thumb + lyrics) on 3rd play.
   Future<void> recordPlay(Song song) async {
     if (song.id.isEmpty) return;
 
@@ -383,7 +534,8 @@ class LibraryProvider extends ChangeNotifier {
     notifyListeners();
     unawaited(_persist());
 
-    if (newCount >= autoDownloadThreshold &&
+    if (autoDownloadOnThreePlays &&
+        newCount >= autoDownloadThreshold &&
         !song.isLocal &&
         !isDownloaded(song) &&
         !_autoDownloadingIds.contains(song.id)) {
@@ -395,12 +547,16 @@ class LibraryProvider extends ChangeNotifier {
     final url = song.bestAudio;
     if (url == null || url.isEmpty) return;
 
+    final token = CancelToken();
+    _cancelTokensById[song.id] = token;
     _autoDownloadingIds.add(song.id);
+    _activeSongsById[song.id] = song;
     _downloadProgressById[song.id] = 0.0;
     notifyListeners();
 
     final saved = await DownloadService.downloadSongComplete(
       song,
+      cancelToken: token,
       onProgress: (received, total) {
         if (total > 0) {
           _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
@@ -409,7 +565,9 @@ class LibraryProvider extends ChangeNotifier {
       },
     );
 
+    _cancelTokensById.remove(song.id);
     _autoDownloadingIds.remove(song.id);
+    _activeSongsById.remove(song.id);
     _downloadProgressById.remove(song.id);
 
     if (saved != null) {

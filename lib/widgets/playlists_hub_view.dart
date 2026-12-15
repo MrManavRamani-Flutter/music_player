@@ -228,3 +228,4 @@ class _PlaylistCard extends StatelessWidget {
     );
   }
 }
+

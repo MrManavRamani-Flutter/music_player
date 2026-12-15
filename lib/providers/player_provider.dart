@@ -15,6 +15,7 @@ import 'library_provider.dart';
 class PlayerProvider extends ChangeNotifier {
   final AudioPlayer _player = AudioPlayer();
   LibraryProvider? _library;
+  String preferredQualityToken = '320';
 
   final List<Song> _queue = [];
   int _index = -1;
@@ -188,7 +189,10 @@ class PlayerProvider extends ChangeNotifier {
       return AudioSource.file(localPath, tag: _buildMediaItem(resolved));
     }
 
-    final url = resolved.bestAudio ?? resolved.url;
+    final url =
+        resolved.bestAudioFor(preferredQualityToken) ??
+        resolved.bestAudio ??
+        resolved.url;
     if (url != null && url.isNotEmpty) {
       return AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(resolved));
     }

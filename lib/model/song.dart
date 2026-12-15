@@ -316,13 +316,15 @@ class Song {
     return by500.url.isNotEmpty ? by500.url : null;
   }
 
-  String? get bestAudio {
+  String? get bestAudio => bestAudioFor('320');
+
+  String? bestAudioFor(String qualityToken) {
     if (downloadUrls.isEmpty) return null;
-    final by320 = downloadUrls.firstWhere(
-      (d) => d.quality.contains('320'),
+    final preferred = downloadUrls.firstWhere(
+      (d) => d.quality.contains(qualityToken),
       orElse: () => downloadUrls.last,
     );
-    return by320.url.isNotEmpty ? by320.url : null;
+    return preferred.url.isNotEmpty ? preferred.url : null;
   }
 
   Map<String, dynamic> toJson() => {

@@ -11,6 +11,7 @@ import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/search_provider.dart';
+import '../providers/theme_provider.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/playlists_hub_view.dart';
 import '../widgets/song_artwork.dart';
@@ -18,6 +19,7 @@ import '../widgets/song_tile.dart';
 import 'download_screen.dart';
 import 'favorites_screen.dart';
 import 'player_screen.dart';
+import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -115,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final search = context.watch<SearchProvider>();
     final player = context.watch<PlayerProvider>();
     final library = context.watch<LibraryProvider>();
+    final theme = context.watch<ThemeProvider>();
 
     if (library.lastAutoDownloadedMessage != null) {
       final msg = library.lastAutoDownloadedMessage!;
@@ -127,19 +130,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final favs = library.priorityFavorites;
     final offlineCount = library.downloadedSongs.length;
+    final activeDownCount = library.activeDownloads.length;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF090512),
+      backgroundColor: theme.scaffoldBackground,
       body: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(-0.8, -0.9),
+            center: const Alignment(-0.8, -0.9),
             radius: 1.4,
-            colors: [
-              Color(0xFF341059),
-              Color(0xFF130724),
-              Color(0xFF07030E),
-            ],
+            colors: theme.backgroundGradient,
           ),
         ),
         child: SafeArea(
@@ -147,14 +147,14 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             children: [
               // Concert Stage Header
-              _buildHeader(),
+              _buildHeader(theme),
 
               // Active Tab Content
               Expanded(
                 child: IndexedStack(
                   index: _tabIndex,
                   children: [
-                    _buildDiscoverTab(search, player, library, favs),
+                    _buildDiscoverTab(search, player, library, favs, theme),
                     PlaylistsHubView(
                       activeQuery: search.query,
                       onSelectPlaylist: _selectCategoryAndOpenFeed,
@@ -166,10 +166,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
 
               // Floating Live Mini-Player Dock
-              if (player.current != null) _buildMiniPlayer(player),
+              if (player.current != null) _buildMiniPlayer(player, theme),
 
               // Sleek 4-Tab Glass Bottom Navigation Bar
-              _buildBottomNav(favs.length, offlineCount),
+              _buildBottomNav(
+                favs.length,
+                offlineCount + activeDownCount,
+                theme,
+              ),
             ],
           ),
         ),
@@ -177,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader(ThemeProvider theme) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
       child: Row(
@@ -186,13 +190,13 @@ class _HomeScreenState extends State<HomeScreen> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFFF2E93), Color(0xFF7C4DFF)],
+              gradient: LinearGradient(
+                colors: [theme.preset.primary, theme.preset.secondary],
               ),
               borderRadius: BorderRadius.circular(11),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFFFF2E93).withValues(alpha: 0.4),
+                  color: theme.preset.primary.withValues(alpha: 0.4),
                   blurRadius: 12,
                 ),
               ],
@@ -263,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(width: 5),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 85),
+                      constraints: const BoxConstraints(maxWidth: 74),
                       child: Text(
                         route.currentDevice,
                         maxLines: 1,
@@ -280,6 +284,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Settings & Themes',
+            icon: const Icon(Icons.settings_rounded, color: Colors.white70),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+          ),
         ],
       ),
     );
@@ -290,6 +303,7 @@ class _HomeScreenState extends State<HomeScreen> {
     PlayerProvider player,
     LibraryProvider library,
     List<Song> favs,
+    ThemeProvider theme,
   ) {
     final activeLower = search.query.trim().toLowerCase();
     final activeTitle = search.query.trim().isEmpty
@@ -458,8 +472,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFF2E93), Color(0xFF7C4DFF)],
+                      gradient: LinearGradient(
+                        colors: [theme.preset.primary, theme.preset.secondary],
                       ),
                       borderRadius: BorderRadius.circular(18),
                     ),
@@ -804,12 +818,21 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-          IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-            tooltip: 'Stop offline sync',
-            icon: const Icon(Icons.close, size: 16, color: Colors.white70),
-            onPressed: library.cancelTrendingSync,
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => library.setAutoSyncTrendingEnabled(false),
+            child: const Text(
+              'Stop',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.amberAccent,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
@@ -859,7 +882,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return parts.isEmpty ? 'Unknown Song' : parts.join(' • ');
   }
 
-  Widget _buildMiniPlayer(PlayerProvider player) {
+  Widget _buildMiniPlayer(PlayerProvider player, ThemeProvider theme) {
     final s = player.current!;
     return GestureDetector(
       onTap: () => Navigator.push(
@@ -869,13 +892,13 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Container(
         margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF4A148C), Color(0xFF7B1FA2), Color(0xFFAD1457)],
+          gradient: LinearGradient(
+            colors: [theme.preset.glowTop, theme.preset.secondary, theme.preset.primary],
           ),
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF7B1FA2).withValues(alpha: 0.45),
+              color: theme.preset.primary.withValues(alpha: 0.4),
               blurRadius: 16,
               offset: const Offset(0, 4),
             ),
@@ -969,10 +992,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildBottomNav(int favCount, int offlineCount) {
+  Widget _buildBottomNav(int favCount, int offlineCount, ThemeProvider theme) {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF0E0719).withValues(alpha: 0.96),
+        color: (theme.amoledBlack ? Colors.black : const Color(0xFF0E0719))
+            .withValues(alpha: 0.96),
         border: Border(
           top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),

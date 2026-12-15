@@ -9,6 +9,7 @@ import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
 import '../providers/library_provider.dart';
 import '../providers/search_provider.dart';
+import '../providers/theme_provider.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -94,8 +95,13 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _runStartupSteps() async {
     final stopwatch = Stopwatch()..start();
 
-    // Step 1: Background audio & media controls
-    _updateStep(1, 0.25, 'Initializing background audio engine...');
+    // Step 1: Theme & background audio engine
+    _updateStep(1, 0.25, 'Initializing theme & audio engine...');
+    try {
+      await context.read<ThemeProvider>().init().timeout(
+        const Duration(seconds: 2),
+      );
+    } catch (_) {}
     await _initBackgroundAudioSafely();
     if (!mounted) return;
 

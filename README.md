@@ -1,64 +1,70 @@
-# Friend Music 🎵
+<div align="center">
 
-A modern Flutter music streaming and offline download application built with Material 3, `just_audio`, and `Provider`. Search songs and artists via the JioSaavn API, stream high-quality audio with a vinyl-inspired player UI, manage playback queues with smart song suggestions, and download tracks for offline listening.
+# 🎵 Friend Music
 
----
+**A Next-Gen Flutter Music Streaming, Offline Vault & Hardware-Ready Audio Player**
 
-## ✨ Features
+![Flutter](https://img.shields.io/badge/Flutter-3.50.1-02569B?style=for-the-badge&logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-3.14.0-0175C2?style=for-the-badge&logo=dart&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-iOS%20%7C%20Android-7C4DFF?style=for-the-badge)
+![UI](https://img.shields.io/badge/Theme-Neon%20Concert%20%7C%20AMOLED-FF2E93?style=for-the-badge)
 
-### 🔍 Search & Discovery
-- **Instant Startup Preloading**: Warms up the API on app launch and loads cached default & per-query songs from `shared_preferences` immediately (`0 ms` wait) while refreshing fresh tracks in the background.
-- **Fast Chunked Retrieval & Real API Progress**: Uses 1-based pagination with smart Playlist + Suggestions fallback so every category tab loads **10–20+ songs** (even chart/playlist tabs like *India Superhits Top 50* and *Trending Today*), plus infinite scroll and real byte-level HTTP receive progress (`%` / KB received) via `Dio`.
-- **Smart Post-Startup & Just-In-Time Permissions**: Startup never blocks on permission prompts — notification permissions are requested gently after `HomeScreen` opens, while Bluetooth/storage permissions are requested only when using those features.
-- **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, 15-minute in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
-- **Debounced Live Search & Pagination**: Search songs and artists in real time with a 300 ms debounce, infinite-scroll pagination, and pull-to-refresh support.
-- **4-Tab Neon Concert Shell**: Clean bottom-navigation layout (`Discover` • `Playlists` • `Favorites` • `Offline`) with a live-progress floating mini-player dock and header Audio Output pill.
-- **Zero-Horizontal-Scroll Playlists Hub (`PlaylistsHubView`)**: 2-column colorful gradient cards organized into *Top Charts*, *Moods & Genres*, and *Star Artists Radio* with instant filter search, plus a compact 5-pick Vibe Bar on `Discover`.
+*Stream instantly, sync offline with cover art & lyrics, control from AirPods/Earbuds, and customize live concert themes.*
 
-### ❤️ Priority Favorites & Smart Auto-Download
-- **Default Top 25 Trending Offline Sync**: Automatically syncs the top 25 trending songs in the background (2 concurrent downloads) with real-time percentage progress so default music plays offline immediately.
-- **Listen-Count Priority Favorites (`FavoritesScreen`)**: Automatically tracks how many times each song is played and ranks your most-listened tracks (2+ plays or manually ❤️ favorited) in priority order, with a quick-play strip on the home screen.
-- **3-Play Auto-Download**: Automatically downloads any song for offline listening as soon as you play it **3 times** (if not already downloaded), with real per-song download percentage progress.
-- **Offline-First Playback**: Automatically plays from the local `.mp3` file when a song is already downloaded, eliminating buffering and saving mobile data.
-
-### 🎧 Audio Player, Background Playback & Output Routing
-- **Earbuds / AirPods & Lock-Screen Hardware Controls**: Syncs the full queue directly with `just_audio` (`setAudioSources`) + `just_audio_background`, enabling hardware double/triple-tap **Next / Previous**, Play/Pause, and volume sync directly from AirPods, Bluetooth earbuds, and Lock Screen controls.
-- **Smart Phone-Call Pause & Auto-Resume**: Automatically pauses music when an incoming/outgoing call begins (`CXCallObserver` + `AudioSession` interruptions) and resumes automatically once the call ends — **unless** the user manually paused/stopped music before answering.
-- **Background & Lock-Screen Playback**: Configured with `just_audio_background`, `audio_session`, and iOS `UIBackgroundModes` (`audio`) + Android foreground `MediaPlayback` service so music continues playing smoothly when the screen turns off.
-- **Multi-Option Audio Output & Volume Control**: Lists all connected audio devices (`Phone Speaker`, `AirPods`, `Bluetooth Buds`, `Wired Headphones`) so you can target any specific output device or use Auto routing, plus a live system volume slider.
-- **Vinyl Turntable UI**: Animated rotating vinyl disc with album artwork, dynamic blurred backdrop, and an animated tonearm needle synced to playback state.
-- **Glassmorphic Track Info Card**: Displays song title, primary artists, and a scrolling marquee with album, singer, language, and release year metadata.
-- **Full Playback Controls**: Play/pause, seekable progress bar, previous/next track navigation, shuffle mode (preserving original queue order), and loop modes (`Off`, `Repeat One`, `Repeat All`).
-- **Smart Auto-Queue & Suggestions**: Automatically fetches and appends non-duplicate recommended songs (`/songs/{id}/suggestions`) when reaching the end of the queue, with built-in failure backoff.
-- **Interactive Queue Bottom Sheet**: View the current playlist, see the active track indicator, and jump to any song in the queue.
-- **Persistent Mini-Player**: Quick-access mini-player bar on the home screen with scrolling track info and play/pause toggle.
-
-### ⬇️ Offline Downloads & Permanent Catalog
-- **Permanent Offline Storage (Audio + Thumbnail + Lyrics)**: Downloads `.mp3` tracks, cover thumbnails (`thumbs/*.jpg`), and song lyrics together into permanent app storage (`MusicDownloads/offline_catalog_v1.json`) — data stays until the user explicitly deletes it.
-- **Smart Deduplication & API Load Reduction**: Downloaded songs automatically replace/hydrate matching API results across Search, Favorites, Player, and Lock Screen artwork — never re-downloading existing tracks or making redundant `getSongById` calls.
-- **Downloads Manager (`DownloadScreen`)**:
-  - Displays permanent cover thumbnails, artist info, file sizes, and saved **Lyrics** viewer.
-  - Play downloaded tracks offline directly in the full player with artwork and lyrics, or share/delete them cleanly.
-
-### 🌐 Networking & Architecture
-- **Structured `Result<T>` Pattern**: Type-safe success/error handling across `ApiService` and `MusicRepository`.
-- **Resilient API Client**: Configurable timeouts, automatic retries with exponential backoff, structured request/response logging, and connectivity awareness.
-- **Clean State Management**: Separation of concerns with `SearchProvider` and `PlayerProvider` using `provider`.
+</div>
 
 ---
 
-## 🛠️ Tech Stack
+## ✨ Key Highlights
 
-| Layer | Technology |
+| Pillar | What You Get |
 | :--- | :--- |
-| **Framework** | Flutter (`3.50.x`) & Dart (`3.14.x`) |
-| **State Management** | `provider` |
-| **Audio Playback** | `just_audio` |
-| **Networking** | `dio` |
-| **Image Caching** | `cached_network_image` |
-| **Local Storage** | `shared_preferences`, `path_provider` |
-| **Permissions & Sharing** | `permission_handler`, `share_plus` |
-| **UI Enhancements** | `marquee`, `connectivity_plus` |
+| 🎨 **Neon Concert UI** | 4-tab shell (**Discover • Playlists • Favorites • Offline**), 2-column gradient **Playlists Hub** (zero endless horizontal scroll), and live progress mini-player dock |
+| 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
+| ⚡ **Fast Smart Discovery** | 1-based progressive API calls (`10 → 20` songs + infinite scroll), **Playlist + Suggestions fallback** so every tab returns 10–20+ songs, per-query disk cache, and real byte-level `%` progress |
+| ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, plus permanent `.mp3` + cover thumbnail + lyrics storage |
+| 🎧 **Hardware & Call Ready** | **AirPods / Buds** Next, Previous & Volume sync, multi-device **Audio Output** picker, background/lock-screen playback, and **smart phone-call auto-pause & auto-resume** |
+
+---
+
+## 🚀 Feature Breakdown
+
+### 1. Musical Splash & Instant Launch
+- **Animated Equalizer Splash (`SplashScreen`)**: Bouncing 9-bar musical wave animation with 4 real startup progress steps (`0% → 100%`) completing in ~1–2 seconds.
+- **Non-Blocking Home Sync**: Splash screen never waits on remote APIs; `HomeScreen` loads cached tracks immediately (`0 ms`) and syncs fresh data silently in the background.
+- **Post-Startup & Just-In-Time Permissions**: Startup never blocks on permission dialogs—notification permission is asked once after `HomeScreen` opens, while Bluetooth & download permissions are requested only when using those features.
+
+### 2. Discovery, Search & Zero-Scroll Playlists
+- **2-Column Playlists Hub (`PlaylistsHubView`)**: Organized into *Top Charts & Curated Playlists*, *Moods, Vibes & Genres*, and *Star Artists Radio* with instant text filtering.
+- **Smart Playlist Fallback (`MusicRepository.searchSongsRich`)**: Chart/playlist queries (like *India Superhits Top 50* or *Trending Today*) automatically resolve via `/search/playlists` + `/playlists` so every tab loads **10–20+ tracks**.
+- **Real API Progress (`ApiProgress`)**: Byte-level `Dio` receive progress (`%` / KB received), 300 ms debounced search, `CancelToken` race-condition protection, and pull-to-refresh cache bypass.
+
+### 3. Offline Vault, Auto-Sync & Hydration
+- **Separate Queues (`DownloadsBody`)**:
+  - **Downloading (`Active`)**: Track-by-track progress bar, `%` readout, queued status, and individual cancel buttons.
+  - **Downloaded (`Completed`)**: Local cover art (`Image.file`), saved **Lyrics** viewer, file sizes, Play Offline, Share, and Delete.
+- **Stop & Resume Auto-Download**: Pause/Stop background trending sync from the Home banner, Offline Vault, or Settings—resuming picks up **only remaining tracks** from where you stopped.
+- **Zero Re-Downloads & API Load Reduction**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`), skipping redundant downloads and `getSongById` calls.
+- **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.
+
+### 4. Pro Audio Player, Hardware Buds & Call Handling
+- **Full-Queue Hardware Controls**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds double/triple-tap **Next / Previous**, Lock-Screen artwork, and real-time **System Volume Slider** (`MPVolumeView` / `AudioManager`).
+- **Multi-Device Audio Output Picker (`AudioOutputSheet`)**: Lists all connected devices (*Phone Speaker*, *AirPods*, *Bluetooth Buds*, *Wired Headphones*, *iOS AirPlay Picker*) so you can route playback to a specific device or use Auto mode.
+- **Smart Call Handling**: Uses iOS CallKit (`CXCallObserver`) + `AudioSession` interruptions to **auto-pause** on incoming/outgoing calls and **auto-resume** when the call ends—staying paused if you manually stopped music before answering.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    UI["Screens & Widgets\n(Home • Playlists • Player • Settings)"] --> Providers["State Providers\n(Search • Player • Library • Theme)"]
+    Providers --> Repo["MusicRepository\n(Rich Search + Disk Cache)"]
+    Providers --> Services["Core Services\n(Download • AudioRoute • Permissions)"]
+    Repo --> Api["ApiService (Dio)\n(Progress + Retry + TTL Cache)"]
+    Services --> Native["iOS AVAudioSession / CallKit\nAndroid AudioManager / MediaService"]
+    Services --> Disk["Permanent Storage\n(MusicDownloads/ + thumbs/ + catalog JSON)"]
+```
 
 ---
 
@@ -66,76 +72,64 @@ A modern Flutter music streaming and offline download application built with Mat
 
 ```text
 lib/
-├── main.dart                     # App entry point
-├── my_app.dart                   # MaterialApp, ThemeData, and MultiProvider setup
+├── main.dart                         # Synchronous app entry point
+├── my_app.dart                       # MultiProvider & dynamic ThemeData setup
 ├── core/
-│   ├── api_service.dart          # HTTP client, retries, logging, and API endpoints
-│   ├── download_service.dart     # Offline MP3 downloader & permission handling
-│   └── result.dart               # Generic Result<T> wrapper for success/error states
+│   ├── api_service.dart              # Dio client, 1-based endpoints, retries & ApiProgress
+│   ├── audio_route_service.dart      # Multi-device output, volume sync & call stream
+│   ├── download_service.dart         # Permanent .mp3 + thumb + lyrics catalog manager
+│   ├── permission_service.dart       # Post-startup & just-in-time permissions
+│   └── result.dart                   # Type-safe Result<T> wrapper
+├── data/
+│   └── category_catalog.dart         # Curated Charts, Moods & Star Artists catalog
 ├── model/
-│   └── song.dart                 # Song, Artist, ImageInfo, DownloadUrl models
+│   └── song.dart                     # Song, Artist, ImageInfo, DownloadUrl & quality helpers
 ├── providers/
-│   ├── player_provider.dart      # AudioPlayer lifecycle, queue, shuffle, loop, suggestions
-│   └── search_provider.dart      # Debounced search state & error handling
+│   ├── library_provider.dart         # Favorites, play counts, active/completed downloads & sync
+│   ├── player_provider.dart          # Full-queue playback, Buds Next/Prev & call auto-resume
+│   ├── search_provider.dart          # 1-based progressive search, cache & refresh
+│   └── theme_provider.dart           # Live concert presets, AMOLED mode & audio quality
 ├── repositories/
-│   └── music_repository.dart     # Maps API responses to Song models & caches queries
+│   └── music_repository.dart         # Rich search + playlist fallback + per-query disk cache
 ├── screens/
-│   ├── home_screen.dart          # Search bar, category chips, song list, mini-player
-│   ├── player_screen.dart        # Full-screen vinyl player, controls, queue bottom sheet
-│   └── download_screen.dart      # Offline downloads list, playback, and sharing
+│   ├── splash_screen.dart            # Musical wave splash with 4-step real % progress
+│   ├── home_screen.dart              # 4-tab Neon Concert shell & live mini-player dock
+│   ├── player_screen.dart            # Vinyl turntable, neon glow, lyrics, queue & volume
+│   ├── favorites_screen.dart         # Priority most-played tracks view
+│   ├── download_screen.dart          # Separate Downloading vs Downloaded offline vault
+│   └── settings_screen.dart          # Themes, AMOLED toggle, auto-download & cache settings
 └── widgets/
-    ├── category_chips.dart       # Horizontal scrollable category chips
-    └── song_tile.dart            # Song card with artwork, artist info, play & download actions
+    ├── audio_output_sheet.dart       # Multi-device output switcher & volume slider
+    ├── playlists_hub_view.dart       # 2-column visual playlist & artist grid
+    ├── song_artwork.dart             # Offline-first local thumbnail / CachedNetworkImage
+    └── song_tile.dart                # Numbered neon track card with progress & actions
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🛠️ Setup, CLI & Automated Releases
 
-### Prerequisites
-- Flutter SDK `>= 3.50.0`
-- Dart SDK `>= 3.14.0`
-- Android Studio / Xcode for mobile builds
-
-### Installation
+### Local Development
 ```bash
-# 1. Install dependencies
 flutter pub get
-
-# 2. Run static analysis
 flutter analyze
-
-# 3. Run tests
 flutter test
-
-# 4. Run the app
 flutter run
 ```
 
----
-
-## 📦 Direct Release & Install (Without App Store / Play Store)
-
-### Local Release CLI (`scripts/release_cli.sh`)
+### Direct Release & Device Install CLI (`scripts/release_cli.sh`)
 ```bash
-# Direct install release build on connected iPhone (USB/Wi-Fi)
-./scripts/release_cli.sh ios
-
-# Build Android Release APK (dist/FriendMusic-Android.apk) & install if connected
-./scripts/release_cli.sh android
-
-# Export sideloadable iOS IPA (dist/FriendMusic-iOS-sideload.ipa) for AltStore / Sideloadly
-./scripts/release_cli.sh ipa
-
-# Run checks, export both APK & IPA, and install on connected devices
-./scripts/release_cli.sh all
+./scripts/release_cli.sh ios       # Build iOS Release & direct-install on connected iPhone
+./scripts/release_cli.sh android   # Build dist/FriendMusic-Android.apk & install if connected
+./scripts/release_cli.sh ipa       # Export sideloadable dist/FriendMusic-iOS-sideload.ipa
+./scripts/release_cli.sh all       # Run checks, export APK + IPA, and install on devices
 ```
 
-### GitHub Actions Automated Releases (`.github/workflows/release.yml`)
-- Automatically builds **Android Release APK** (`FriendMusic-Android.apk`) and **iOS Release IPA** (`FriendMusic-iOS-sideload.ipa`) on every push to `main`, `v*` tag, or manual workflow trigger, and publishes them directly to **GitHub Releases**.
-- **How to install iOS without App Store**:
-  1. **Direct from Mac**: Run `./scripts/release_cli.sh ios` with your iPhone connected.
-  2. **Via IPA Sideloading**: Download `FriendMusic-iOS-sideload.ipa` from GitHub Releases and install on your iPhone using **Sideloadly**, **AltStore**, or **SideStore** (free Apple ID works—no paid Apple Developer account required).
+### GitHub Actions CI/CD (`.github/workflows/release.yml`)
+- Automatically runs `flutter analyze`, `flutter test`, builds **`FriendMusic-Android.apk`** and **`FriendMusic-iOS-sideload.ipa`**, and publishes them to **GitHub Releases** on push to `main`, `v*` tags, or manual trigger.
+- Install `.ipa` on any iPhone without App Store via **Sideloadly**, **AltStore**, or **SideStore** (free Apple ID supported).
 
-## 🛠️ Troubleshooting & Known Fixes
-- See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for a complete log of all resolved GitHub Actions, Flutter/Dart, iOS/Android permissions, and signing issues.
+---
+
+## 📖 Documentation
+- **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** — Complete log of all resolved GitHub Actions, Flutter/Dart, iOS/Android audio, pagination, and build issues, plus added vs. removed items.

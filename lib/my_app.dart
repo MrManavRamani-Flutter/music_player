@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'providers/library_provider.dart';
 import 'providers/player_provider.dart';
 import 'providers/search_provider.dart';
+import 'providers/theme_provider.dart';
 import 'repositories/music_repository.dart';
 import 'screens/splash_screen.dart';
 
@@ -16,6 +17,7 @@ class FriendMusicApp extends StatelessWidget {
 
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => LibraryProvider()),
         ChangeNotifierProxyProvider<LibraryProvider, SearchProvider>(
           create: (_) => SearchProvider(repo),
@@ -31,26 +33,36 @@ class FriendMusicApp extends StatelessWidget {
             return sp;
           },
         ),
-        ChangeNotifierProxyProvider<LibraryProvider, PlayerProvider>(
+        ChangeNotifierProxyProvider2<LibraryProvider, ThemeProvider,
+            PlayerProvider>(
           create: (_) => PlayerProvider(),
-          update: (_, library, player) =>
-              (player ?? PlayerProvider())..attachLibrary(library),
+          update: (_, library, theme, player) {
+            final p = player ?? PlayerProvider();
+            p.attachLibrary(library);
+            p.preferredQualityToken = theme.audioQuality.matchToken;
+            return p;
+          },
         ),
       ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: 'Friend Music',
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.deepPurple,
-            brightness: Brightness.dark,
+      child: Consumer<ThemeProvider>(
+        builder: (_, theme, _) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'Friend Music',
+          theme: ThemeData(
+            useMaterial3: true,
+            scaffoldBackgroundColor: theme.scaffoldBackground,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: theme.preset.secondary,
+              primary: theme.preset.primary,
+              secondary: theme.preset.secondary,
+              brightness: Brightness.dark,
+            ),
+            snackBarTheme: const SnackBarThemeData(
+              behavior: SnackBarBehavior.floating,
+            ),
           ),
-          snackBarTheme: const SnackBarThemeData(
-            behavior: SnackBarBehavior.floating,
-          ),
+          home: const SplashScreen(),
         ),
-        home: const SplashScreen(),
       ),
     );
   }

@@ -11,6 +11,7 @@ import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../providers/theme_provider.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/song_artwork.dart';
 
@@ -231,6 +232,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Widget build(BuildContext context) {
     final provider = context.watch<PlayerProvider>();
     final library = context.watch<LibraryProvider>();
+    final theme = context.watch<ThemeProvider>();
     final Song? current = provider.current;
     final bool loading = provider.loading;
 
@@ -541,14 +543,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                                                 shape: BoxShape.circle,
                                                 gradient: RadialGradient(
                                                   colors: [
-                                                    const Color(
-                                                      0xFFFF2E93,
-                                                    ).withValues(
+                                                    theme.preset.primary
+                                                        .withValues(
                                                       alpha: activeGlow,
                                                     ),
-                                                    const Color(
-                                                      0xFF7C4DFF,
-                                                    ).withValues(
+                                                    theme.preset.secondary
+                                                        .withValues(
                                                       alpha: activeGlow * 0.6,
                                                     ),
                                                     Colors.transparent,
@@ -649,7 +649,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     value: vol,
                                     min: 0.0,
                                     max: 1.0,
-                                    activeColor: Colors.purpleAccent,
+                                    activeColor: theme.preset.primary,
                                     inactiveColor: Colors.white24,
                                     onChanged: (v) => AudioRouteService
                                         .instance

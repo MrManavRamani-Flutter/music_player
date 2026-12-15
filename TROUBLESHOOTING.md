@@ -120,11 +120,13 @@ This document records every technical issue encountered in this repository along
 
 ### Active & Added Features
 - Musical animated `SplashScreen` with 4 real startup steps (`0% → 100%`) and non-blocking `HomeScreen` background sync.
+- 4-tab Neon Concert Shell (`Discover`, `Playlists`, `Favorites`, `Offline`), 2-column `PlaylistsHubView`, and `SettingsScreen` with 4 live **Concert Theme Presets**, **AMOLED Pure Black** mode, **Audio Quality** (`320`/`160`/`96 kbps`), and storage/cache management.
+- Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists in Offline Vault, plus persistent **Stop / Resume Auto-Download** toggles.
 - 1-based progressive `SearchProvider` (10 → 20 initial songs + infinite scroll / Load More + Playlist/Suggestions enrichment).
 - Real byte-level API & download progress percentages (`ApiProgress` + `DownloadService`).
 - Permanent offline storage (`Documents/MusicDownloads/`: `.mp3` + `thumbs/*.jpg` + `lyrics` + `offline_catalog_v1.json`) with zero re-downloads and offline hydration across UI.
 - Priority Favorites (`FavoritesScreen` + Home top strip) & 3-play auto-download.
-- Top 25 trending background offline sync (auto-pauses on custom user search).
+- Top 25 trending background offline sync (auto-pauses on custom user search and resumes cleanly).
 - Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
 - Post-startup & just-in-time `PermissionService`.
 - Local CLI (`scripts/release_cli.sh`) & GitHub Actions workflow (`.github/workflows/release.yml`).
