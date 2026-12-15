@@ -163,6 +163,15 @@ class PlayerProvider extends ChangeNotifier {
         await _player.setAudioSource(
           AudioSource.file(localPath, tag: _buildMediaItem(full)),
         );
+        if (AudioRouteService.instance.routeNotifier.value.mode ==
+            AudioOutputMode.speaker) {
+          unawaited(
+            AudioRouteService.instance.setOutputMode(
+              AudioOutputMode.speaker,
+              deviceId: 'built_in_speaker',
+            ),
+          );
+        }
         await _player.play();
         unawaited(_library?.recordPlay(full));
         return;
@@ -194,6 +203,15 @@ class PlayerProvider extends ChangeNotifier {
       await _player.setAudioSource(
         AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(full)),
       );
+      if (AudioRouteService.instance.routeNotifier.value.mode ==
+          AudioOutputMode.speaker) {
+        unawaited(
+          AudioRouteService.instance.setOutputMode(
+            AudioOutputMode.speaker,
+            deviceId: 'built_in_speaker',
+          ),
+        );
+      }
       await _player.play();
       unawaited(_library?.recordPlay(full));
     } catch (e) {

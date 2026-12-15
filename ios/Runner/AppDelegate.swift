@@ -7,12 +7,13 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var audioRouteChannel: FlutterMethodChannel?
   private var currentMode: String = "auto"
+  private var selectedDeviceId: String?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    configureAudioSession(mode: currentMode)
+    configureAudioSession(mode: currentMode, deviceId: selectedDeviceId)
     NotificationCenter.default.addObserver(
       self,
       selector: #selector(handleAudioRouteChange),
@@ -43,8 +44,10 @@ import UIKit
       case "setOutputMode":
         let args = call.arguments as? [String: Any]
         let mode = (args?["mode"] as? String) ?? "auto"
+        let deviceId = args?["deviceId"] as? String
         self.currentMode = mode
-        self.configureAudioSession(mode: mode)
+        self.selectedDeviceId = deviceId
+        self.configureAudioSession(mode: mode, deviceId: deviceId)
         result(self.buildRouteInfo())
       case "openSystemRoutePicker":
         DispatchQueue.main.async {
@@ -57,7 +60,7 @@ import UIKit
     }
   }
 
-  private func configureAudioSession(mode: String) {
+  private func configureAudioSession(mode: String, deviceId: String?) {
     let session = AVAudioSession.sharedInstance()
     do {
       if mode == "speaker" {
@@ -69,12 +72,33 @@ import UIKit
         try session.setActive(true)
         try session.overrideOutputAudioPort(.speaker)
       } else {
-        // .playback with empty options automatically routes to AirPods, Bluetooth A2DP & AirPlay
         try session.setCategory(.playback, mode: .default, options: [])
+        if let targetId = deviceId,
+           let inputs = session.availableInputs,
+           let match = inputs.first(where: { $0.uid == targetId || $0.portName == targetId }) {
+          try? session.setPreferredInput(match)
+        } else {
+          try? session.setPreferredInput(nil)
+        }
         try session.setActive(true)
       }
     } catch {
       NSLog("AVAudioSession configuration error: \(error)")
+    }
+  }
+
+  private func portCategoryString(_ portType: AVAudioSession.Port) -> String {
+    switch portType {
+    case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+      return "bluetooth"
+    case .headphones, .headsetMic:
+      return "headphones"
+    case .airPlay:
+      return "airplay"
+    case .builtInSpeaker, .builtInReceiver:
+      return "speaker"
+    default:
+      return "other"
     }
   }
 
@@ -83,35 +107,77 @@ import UIKit
     let outputs = session.currentRoute.outputs
     var isBluetooth = false
     var isHeadphones = false
-    var deviceName = "iPhone Speaker"
+    var activeDeviceName = "iPhone Speaker"
+    var activeDeviceId = "built_in_speaker"
+
+    var devices: [[String: Any]] = [
+      [
+        "id": "built_in_speaker",
+        "name": "iPhone Speaker",
+        "type": "speaker",
+        "isActive": false,
+      ]
+    ]
+    var seenIds = Set<String>(["built_in_speaker"])
 
     for output in outputs {
-      switch output.portType {
-      case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+      let cat = portCategoryString(output.portType)
+      let isBuiltIn = (cat == "speaker")
+      let devId = isBuiltIn ? "built_in_speaker" : output.uid
+
+      if cat == "bluetooth" || cat == "airplay" {
         isBluetooth = true
-        deviceName = output.portName
-      case .headphones, .headsetMic:
+        activeDeviceName = output.portName
+        activeDeviceId = devId
+      } else if cat == "headphones" {
         isHeadphones = true
         if !isBluetooth {
-          deviceName = output.portName
+          activeDeviceName = output.portName
+          activeDeviceId = devId
         }
-      case .airPlay:
-        isBluetooth = true
-        deviceName = output.portName
-      case .builtInSpeaker, .builtInReceiver:
-        if !isBluetooth && !isHeadphones {
-          deviceName = "iPhone Speaker"
+      } else if isBuiltIn && !isBluetooth && !isHeadphones {
+        activeDeviceName = "iPhone Speaker"
+        activeDeviceId = "built_in_speaker"
+      }
+
+      if !seenIds.contains(devId) {
+        seenIds.insert(devId)
+        devices.append([
+          "id": devId,
+          "name": output.portName,
+          "type": cat,
+          "isActive": true,
+        ])
+      } else if let idx = devices.firstIndex(where: { ($0["id"] as? String) == devId }) {
+        devices[idx]["isActive"] = true
+      }
+    }
+
+    if let inputs = session.availableInputs {
+      for input in inputs {
+        let cat = portCategoryString(input.portType)
+        if cat == "bluetooth" || cat == "headphones" {
+          if !seenIds.contains(input.uid) {
+            seenIds.insert(input.uid)
+            devices.append([
+              "id": input.uid,
+              "name": input.portName,
+              "type": cat,
+              "isActive": activeDeviceId == input.uid || activeDeviceName == input.portName,
+            ])
+          }
         }
-      default:
-        break
       }
     }
 
     return [
-      "currentDevice": deviceName,
+      "currentDevice": activeDeviceName,
+      "currentDeviceId": activeDeviceId,
+      "selectedDeviceId": selectedDeviceId ?? "",
       "isBluetoothConnected": isBluetooth,
       "isHeadphonesConnected": isHeadphones,
       "mode": currentMode,
+      "devices": devices,
     ]
   }
 
@@ -129,7 +195,7 @@ import UIKit
 
   @objc private func handleAudioRouteChange(_ notification: Notification) {
     if currentMode == "auto" {
-      configureAudioSession(mode: "auto")
+      configureAudioSession(mode: "auto", deviceId: selectedDeviceId)
     }
     DispatchQueue.main.async { [weak self] in
       guard let self = self else { return }

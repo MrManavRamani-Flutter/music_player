@@ -270,10 +270,35 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: const TextStyle(color: Colors.white70),
                                 ),
                                 const SizedBox(height: 16),
-                                FilledButton.icon(
-                                  onPressed: () => search.refresh(),
-                                  icon: const Icon(Icons.refresh),
-                                  label: const Text('Retry'),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () => search.refresh(),
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('Retry'),
+                                    ),
+                                    if (library.downloadedSongs.isNotEmpty)
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const DownloadScreen(),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.offline_pin_rounded,
+                                        ),
+                                        label: Text(
+                                          'Offline Songs (${library.downloadedSongs.length})',
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),

@@ -6,33 +6,82 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum AudioOutputMode { auto, speaker }
 
+class AudioOutputDevice {
+  final String id;
+  final String name;
+  final String type; // 'speaker' | 'bluetooth' | 'headphones' | 'airplay' | 'other'
+  final bool isActive;
+
+  const AudioOutputDevice({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.isActive,
+  });
+
+  factory AudioOutputDevice.fromMap(Map<dynamic, dynamic> map) {
+    return AudioOutputDevice(
+      id: map['id']?.toString() ?? '',
+      name: map['name']?.toString() ?? 'Unknown Device',
+      type: map['type']?.toString() ?? 'other',
+      isActive: map['isActive'] == true,
+    );
+  }
+}
+
 class AudioRouteInfo {
   final String currentDevice;
+  final String currentDeviceId;
+  final String? selectedDeviceId;
   final bool isBluetoothConnected;
   final bool isHeadphonesConnected;
   final AudioOutputMode mode;
+  final List<AudioOutputDevice> devices;
 
   const AudioRouteInfo({
     required this.currentDevice,
+    required this.currentDeviceId,
+    this.selectedDeviceId,
     required this.isBluetoothConnected,
     required this.isHeadphonesConnected,
     required this.mode,
+    this.devices = const [],
   });
 
   factory AudioRouteInfo.initial() => const AudioRouteInfo(
     currentDevice: 'Phone Speaker',
+    currentDeviceId: 'built_in_speaker',
     isBluetoothConnected: false,
     isHeadphonesConnected: false,
     mode: AudioOutputMode.auto,
+    devices: [
+      AudioOutputDevice(
+        id: 'built_in_speaker',
+        name: 'Phone Speaker',
+        type: 'speaker',
+        isActive: true,
+      ),
+    ],
   );
 
   factory AudioRouteInfo.fromMap(Map<dynamic, dynamic> map) {
     final modeStr = map['mode']?.toString() ?? 'auto';
+    final rawDevices = map['devices'] as List<dynamic>? ?? const [];
+    final devices = rawDevices
+        .whereType<Map<dynamic, dynamic>>()
+        .map(AudioOutputDevice.fromMap)
+        .toList();
+    final selId = map['selectedDeviceId']?.toString();
+
     return AudioRouteInfo(
       currentDevice: map['currentDevice']?.toString() ?? 'Phone Speaker',
+      currentDeviceId:
+          map['currentDeviceId']?.toString() ?? 'built_in_speaker',
+      selectedDeviceId: (selId != null && selId.isNotEmpty) ? selId : null,
       isBluetoothConnected: map['isBluetoothConnected'] == true,
       isHeadphonesConnected: map['isHeadphonesConnected'] == true,
       mode: modeStr == 'speaker' ? AudioOutputMode.speaker : AudioOutputMode.auto,
+      devices: devices,
     );
   }
 }
@@ -46,6 +95,7 @@ class AudioRouteService {
     'com.example.music_player/audio_route',
   );
   static const String _prefModeKey = 'audio_output_mode_v1';
+  static const String _prefDeviceIdKey = 'audio_output_device_id_v1';
 
   final ValueNotifier<AudioRouteInfo> routeNotifier = ValueNotifier(
     AudioRouteInfo.initial(),
@@ -75,10 +125,11 @@ class AudioRouteService {
 
     final sp = await SharedPreferences.getInstance();
     final saved = sp.getString(_prefModeKey);
+    final savedDeviceId = sp.getString(_prefDeviceIdKey);
     final mode = saved == 'speaker'
         ? AudioOutputMode.speaker
         : AudioOutputMode.auto;
-    await setOutputMode(mode);
+    await setOutputMode(mode, deviceId: savedDeviceId);
   }
 
   Future<AudioRouteInfo> refreshRouteInfo() async {
@@ -97,17 +148,28 @@ class AudioRouteService {
     return routeNotifier.value;
   }
 
-  Future<AudioRouteInfo> setOutputMode(AudioOutputMode mode) async {
+  Future<AudioRouteInfo> setOutputMode(
+    AudioOutputMode mode, {
+    String? deviceId,
+  }) async {
     final sp = await SharedPreferences.getInstance();
     await sp.setString(
       _prefModeKey,
       mode == AudioOutputMode.speaker ? 'speaker' : 'auto',
     );
+    if (deviceId != null && deviceId.isNotEmpty) {
+      await sp.setString(_prefDeviceIdKey, deviceId);
+    } else {
+      await sp.remove(_prefDeviceIdKey);
+    }
 
     try {
       final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'setOutputMode',
-        {'mode': mode == AudioOutputMode.speaker ? 'speaker' : 'auto'},
+        {
+          'mode': mode == AudioOutputMode.speaker ? 'speaker' : 'auto',
+          if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
+        },
       );
       if (res != null) {
         final info = AudioRouteInfo.fromMap(res);
@@ -122,11 +184,26 @@ class AudioRouteService {
       currentDevice: mode == AudioOutputMode.speaker
           ? 'Phone Speaker'
           : routeNotifier.value.currentDevice,
+      currentDeviceId: mode == AudioOutputMode.speaker
+          ? 'built_in_speaker'
+          : routeNotifier.value.currentDeviceId,
+      selectedDeviceId: deviceId,
       isBluetoothConnected: routeNotifier.value.isBluetoothConnected,
       isHeadphonesConnected: routeNotifier.value.isHeadphonesConnected,
       mode: mode,
+      devices: routeNotifier.value.devices,
     );
     return routeNotifier.value;
+  }
+
+  Future<AudioRouteInfo> selectSpecificDevice(AudioOutputDevice device) async {
+    if (device.type == 'speaker' || device.id == 'built_in_speaker') {
+      return setOutputMode(
+        AudioOutputMode.speaker,
+        deviceId: 'built_in_speaker',
+      );
+    }
+    return setOutputMode(AudioOutputMode.auto, deviceId: device.id);
   }
 
   Future<bool> openSystemRoutePicker() async {
@@ -142,4 +219,3 @@ class AudioRouteService {
     _devicesSub?.cancel();
   }
 }
-

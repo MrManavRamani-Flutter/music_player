@@ -12,6 +12,7 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
   await showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xFF140C1F),
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
@@ -19,10 +20,12 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
       return ValueListenableBuilder<AudioRouteInfo>(
         valueListenable: AudioRouteService.instance.routeNotifier,
         builder: (context, info, _) {
-          final isAuto = info.mode == AudioOutputMode.auto;
+          final isAutoAll =
+              info.mode == AudioOutputMode.auto && info.selectedDeviceId == null;
+          final isSpeakerForced = info.mode == AudioOutputMode.speaker;
 
           return SafeArea(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -55,7 +58,7 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Audio Output',
+                              'Audio Output Options',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -63,7 +66,7 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
                               ),
                             ),
                             Text(
-                              'Active: ${info.currentDevice}',
+                              'Playing on: ${info.currentDevice}',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: Colors.amberAccent,
@@ -72,36 +75,87 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
                           ],
                         ),
                       ),
+                      IconButton(
+                        tooltip: 'Refresh Devices',
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          color: Colors.white70,
+                        ),
+                        onPressed: () =>
+                            AudioRouteService.instance.refreshRouteInfo(),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  _OutputOptionTile(
-                    icon: Icons.bluetooth_audio_rounded,
-                    title: 'Bluetooth / AirPods / Buds',
-                    subtitle:
-                        'Automatically plays through connected earbuds, AirPods, or headphones',
-                    selected: isAuto,
-                    onTap: () async {
-                      await AudioRouteService.instance.setOutputMode(
-                        AudioOutputMode.auto,
-                      );
-                    },
+                  const SizedBox(height: 14),
+                  const Text(
+                    'ROUTING MODE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.white54,
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
+                  _OutputOptionTile(
+                    icon: Icons.auto_awesome_rounded,
+                    title: 'Auto (Smart Route)',
+                    subtitle:
+                        'Automatically switches to connected AirPods, Buds, or Headphones',
+                    selected: isAutoAll,
+                    onTap: () => AudioRouteService.instance.setOutputMode(
+                      AudioOutputMode.auto,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   _OutputOptionTile(
                     icon: Icons.speaker_phone_rounded,
-                    title: 'Phone Speaker',
+                    title: 'Phone Speaker Only',
                     subtitle:
-                        'Force audio output through the phone\'s built-in speaker',
-                    selected: !isAuto,
-                    onTap: () async {
-                      await AudioRouteService.instance.setOutputMode(
-                        AudioOutputMode.speaker,
-                      );
-                    },
+                        'Force playback on phone speaker even if Bluetooth is connected',
+                    selected: isSpeakerForced,
+                    onTap: () => AudioRouteService.instance.setOutputMode(
+                      AudioOutputMode.speaker,
+                      deviceId: 'built_in_speaker',
+                    ),
                   ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'CONNECTED DEVICES (TAP TO PLAY ON SPECIFIC DEVICE)',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: Colors.white54,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...info.devices.map((device) {
+                    final isSelected =
+                        (device.type == 'speaker' && isSpeakerForced) ||
+                        (!isSpeakerForced &&
+                            (info.selectedDeviceId == device.id ||
+                                (info.selectedDeviceId == null &&
+                                    device.isActive)));
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _OutputOptionTile(
+                        icon: _iconForDeviceType(device.type),
+                        title: device.name,
+                        subtitle: device.isActive
+                            ? 'Currently active output'
+                            : 'Tap to switch playback to this device',
+                        selected: isSelected,
+                        onTap: () async {
+                          await AudioRouteService.instance.selectSpecificDevice(
+                            device,
+                          );
+                        },
+                      ),
+                    );
+                  }),
                   if (Platform.isIOS) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
@@ -111,7 +165,9 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
                               .openSystemRoutePicker();
                         },
                         icon: const Icon(Icons.airplay_rounded),
-                        label: const Text('Choose iOS Bluetooth / AirPlay Device'),
+                        label: const Text(
+                          'Switch Bluetooth / AirPlay Device (iOS Picker)',
+                        ),
                       ),
                     ),
                   ],
@@ -123,6 +179,20 @@ Future<void> showAudioOutputSheet(BuildContext context) async {
       );
     },
   );
+}
+
+IconData _iconForDeviceType(String type) {
+  switch (type) {
+    case 'bluetooth':
+      return Icons.bluetooth_audio_rounded;
+    case 'headphones':
+      return Icons.headphones_rounded;
+    case 'airplay':
+      return Icons.airplay_rounded;
+    case 'speaker':
+    default:
+      return Icons.speaker_rounded;
+  }
 }
 
 class _OutputOptionTile extends StatelessWidget {
@@ -146,7 +216,7 @@ class _OutputOptionTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
           color: selected
               ? Colors.deepPurpleAccent.withValues(alpha: 0.22)
@@ -163,9 +233,9 @@ class _OutputOptionTile extends StatelessWidget {
             Icon(
               icon,
               color: selected ? Colors.purpleAccent : Colors.white70,
-              size: 26,
+              size: 24,
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,7 +243,7 @@ class _OutputOptionTile extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
@@ -182,7 +252,7 @@ class _OutputOptionTile extends StatelessWidget {
                   Text(
                     subtitle,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: Colors.white60,
                     ),
                   ),
@@ -201,4 +271,3 @@ class _OutputOptionTile extends StatelessWidget {
     );
   }
 }
-
