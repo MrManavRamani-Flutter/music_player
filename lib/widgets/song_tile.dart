@@ -14,6 +14,7 @@ class SongTile extends StatelessWidget {
   final bool isDownloaded;
   final bool isFavorite;
   final int playCount;
+  final int? indexBadge;
 
   const SongTile({
     required this.song,
@@ -26,6 +27,7 @@ class SongTile extends StatelessWidget {
     this.isDownloaded = false,
     this.isFavorite = false,
     this.playCount = 0,
+    this.indexBadge,
     super.key,
   });
 
@@ -45,145 +47,182 @@ class SongTile extends StatelessWidget {
     if (dur.isNotEmpty) subtitleParts.add(dur);
     if (playCount > 0) subtitleParts.add('${playCount}x');
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: isPlaying
-          ? Colors.deepPurpleAccent.withValues(alpha: 0.22)
-          : Colors.white.withValues(alpha: 0.07),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        gradient: isPlaying
+            ? const LinearGradient(
+                colors: [Color(0xFF4A148C), Color(0xFF280B4B)],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              )
+            : null,
+        color: isPlaying ? null : Colors.white.withValues(alpha: 0.055),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
           color: isPlaying
-              ? Colors.purpleAccent.withValues(alpha: 0.65)
+              ? Colors.purpleAccent.withValues(alpha: 0.85)
               : Colors.white.withValues(alpha: 0.08),
+          width: isPlaying ? 1.4 : 1.0,
         ),
+        boxShadow: isPlaying
+            ? [
+                BoxShadow(
+                  color: Colors.purpleAccent.withValues(alpha: 0.28),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: SizedBox(
-          height: 80,
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(14),
-                  bottomLeft: Radius.circular(14),
-                ),
-                child: SongArtwork(
-                  song: song,
-                  width: 80,
-                  height: 80,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (isDownloaded) ...[
-                          const Icon(
-                            Icons.offline_pin_rounded,
-                            size: 15,
-                            color: Colors.greenAccent,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            song.name,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 15,
-                              color: isPlaying
-                                  ? Colors.amberAccent
-                                  : Colors.white,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 76,
+            child: Row(
+              children: [
+                if (indexBadge != null)
+                  SizedBox(
+                    width: 30,
+                    child: Center(
+                      child: Text(
+                        indexBadge!.toString().padLeft(2, '0'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: isPlaying
+                              ? Colors.amberAccent
+                              : Colors.white38,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitleParts.isNotEmpty
-                          ? subtitleParts.join(' • ')
-                          : '-',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12.5,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
-              ),
-              if (onFavoriteToggle != null)
-                IconButton(
-                  icon: Icon(
-                    isFavorite
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    color: isFavorite ? Colors.pinkAccent : Colors.white54,
-                    size: 20,
+                  )
+                else
+                  const SizedBox(width: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SongArtwork(
+                    song: song,
+                    width: 58,
+                    height: 58,
                   ),
-                  onPressed: onFavoriteToggle,
-                  tooltip: 'Favorite',
                 ),
-              if (isDownloading)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        CircularProgressIndicator(
-                          value: downloadProgress,
-                          strokeWidth: 2.5,
-                          color: Colors.purpleAccent,
-                          backgroundColor: Colors.white12,
-                        ),
-                        if (downloadProgress != null)
-                          Text(
-                            '${(downloadProgress! * 100).round()}%',
-                            style: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (isDownloaded) ...[
+                            const Icon(
+                              Icons.offline_pin_rounded,
+                              size: 14,
+                              color: Colors.greenAccent,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              song.name,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                                color: isPlaying
+                                    ? Colors.amberAccent
+                                    : Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                      ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitleParts.isNotEmpty
+                            ? subtitleParts.join(' • ')
+                            : '-',
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                if (onFavoriteToggle != null)
+                  IconButton(
+                    icon: Icon(
+                      isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: isFavorite ? Colors.pinkAccent : Colors.white38,
+                      size: 19,
                     ),
+                    onPressed: onFavoriteToggle,
+                    tooltip: 'Favorite',
                   ),
-                )
-              else if (onDownload != null && !isDownloaded)
+                if (isDownloading)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: downloadProgress,
+                            strokeWidth: 2.3,
+                            color: Colors.purpleAccent,
+                            backgroundColor: Colors.white12,
+                          ),
+                          if (downloadProgress != null)
+                            Text(
+                              '${(downloadProgress! * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 8,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (onDownload != null && !isDownloaded)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.download_rounded,
+                      color: Colors.white60,
+                      size: 20,
+                    ),
+                    onPressed: onDownload,
+                    tooltip: 'Download',
+                  ),
                 IconButton(
-                  icon: const Icon(
-                    Icons.download_rounded,
-                    color: Colors.white70,
+                  onPressed: onTap,
+                  icon: Icon(
+                    isPlaying
+                        ? Icons.equalizer_rounded
+                        : Icons.play_circle_fill_rounded,
+                    color: isPlaying
+                        ? Colors.amberAccent
+                        : Colors.purpleAccent.withValues(alpha: 0.9),
+                    size: 28,
                   ),
-                  onPressed: onDownload,
-                  tooltip: 'Download',
+                  tooltip: 'Play',
                 ),
-              IconButton(
-                onPressed: onTap,
-                icon: Icon(
-                  isPlaying
-                      ? Icons.equalizer_rounded
-                      : Icons.play_circle_outline_rounded,
-                  color: isPlaying ? Colors.amberAccent : Colors.white,
-                ),
-                tooltip: 'Play',
-              ),
-              const SizedBox(width: 2),
-            ],
+                const SizedBox(width: 4),
+              ],
+            ),
           ),
         ),
       ),

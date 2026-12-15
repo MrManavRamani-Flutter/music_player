@@ -12,7 +12,8 @@ A modern Flutter music streaming and offline download application built with Mat
 - **Smart Post-Startup & Just-In-Time Permissions**: Startup never blocks on permission prompts — notification permissions are requested gently after `HomeScreen` opens, while Bluetooth/storage permissions are requested only when using those features.
 - **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, 15-minute in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
 - **Debounced Live Search & Pagination**: Search songs and artists in real time with a 300 ms debounce, infinite-scroll pagination, and pull-to-refresh support.
-- **Quick Category & Chart Chips**: Browse curated genres, charts, playlists, and top artists loaded from `assets/categories.json` (e.g., *India Superhits Top 50*, *Trending Today*, *Best of Romance Hindi*, *Arijit Singh*, *Best of 90s*).
+- **4-Tab Neon Concert Shell**: Clean bottom-navigation layout (`Discover` • `Playlists` • `Favorites` • `Offline`) with a live-progress floating mini-player dock and header Audio Output pill.
+- **Zero-Horizontal-Scroll Playlists Hub (`PlaylistsHubView`)**: 2-column colorful gradient cards organized into *Top Charts*, *Moods & Genres*, and *Star Artists Radio* with instant filter search, plus a compact 5-pick Vibe Bar on `Discover`.
 
 ### ❤️ Priority Favorites & Smart Auto-Download
 - **Default Top 25 Trending Offline Sync**: Automatically syncs the top 25 trending songs in the background (2 concurrent downloads) with real-time percentage progress so default music plays offline immediately.

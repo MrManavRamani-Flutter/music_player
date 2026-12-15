@@ -9,14 +9,50 @@ import '../providers/player_provider.dart';
 import '../widgets/song_artwork.dart';
 import 'player_screen.dart';
 
-class DownloadScreen extends StatefulWidget {
+class DownloadScreen extends StatelessWidget {
   const DownloadScreen({super.key});
 
   @override
-  State<DownloadScreen> createState() => _DownloadScreenState();
+  Widget build(BuildContext context) {
+    final songs = context.watch<LibraryProvider>().downloadedSongs;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Downloaded Songs (${songs.length})'),
+        centerTitle: true,
+        actions: [
+          if (songs.isNotEmpty)
+            TextButton.icon(
+              onPressed: () async {
+                final nav = Navigator.of(context);
+                await context.read<PlayerProvider>().setQueue(
+                  List<Song>.from(songs),
+                  startIndex: 0,
+                  play: true,
+                );
+                if (context.mounted) {
+                  nav.push(
+                    MaterialPageRoute(builder: (_) => const PlayerScreen()),
+                  );
+                }
+              },
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Play All'),
+            ),
+        ],
+      ),
+      body: const DownloadsBody(),
+    );
+  }
 }
 
-class _DownloadScreenState extends State<DownloadScreen> {
+class DownloadsBody extends StatefulWidget {
+  const DownloadsBody({super.key});
+
+  @override
+  State<DownloadsBody> createState() => _DownloadsBodyState();
+}
+
+class _DownloadsBodyState extends State<DownloadsBody> {
   @override
   void initState() {
     super.initState();
@@ -145,198 +181,224 @@ class _DownloadScreenState extends State<DownloadScreen> {
     final player = context.watch<PlayerProvider>();
     final songs = library.downloadedSongs;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Downloaded Songs (${songs.length})'),
-        centerTitle: true,
-        actions: [
-          if (songs.isNotEmpty)
-            TextButton.icon(
-              onPressed: () => _playOfflineQueue(songs, 0),
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('Play All'),
-            ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: library.refreshDownloadedIndex,
-        child: songs.isEmpty
-            ? ListView(
-                children: const [
-                  SizedBox(height: 180),
-                  Center(
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.download_for_offline_outlined,
-                          size: 56,
-                          color: Colors.white38,
-                        ),
-                        SizedBox(height: 12),
-                        Text(
-                          'No songs downloaded yet',
-                          style: TextStyle(color: Colors.white70, fontSize: 16),
-                        ),
-                      ],
-                    ),
+    return RefreshIndicator(
+      onRefresh: library.refreshDownloadedIndex,
+      child: songs.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: const [
+                SizedBox(height: 160),
+                Center(
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.download_for_offline_outlined,
+                        size: 56,
+                        color: Colors.white38,
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'No songs downloaded yet',
+                        style: TextStyle(color: Colors.white70, fontSize: 16),
+                      ),
+                    ],
                   ),
-                ],
-              )
-            : ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: songs.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final s = songs[index];
-                  final isCurrent =
-                      player.current?.id == s.id ||
-                      player.current?.localPath == s.localPath;
-                  final file = s.localPath != null ? File(s.localPath!) : null;
-                  final hasLyrics = s.lyrics != null && s.lyrics!.isNotEmpty;
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${songs.length} Offline Tracks',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white70,
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _playOfflineQueue(songs, 0),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                        label: const Text('Play Offline'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                    itemCount: songs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final s = songs[index];
+                      final isCurrent =
+                          player.current?.id == s.id ||
+                          player.current?.localPath == s.localPath;
+                      final file = s.localPath != null
+                          ? File(s.localPath!)
+                          : null;
+                      final hasLyrics =
+                          s.lyrics != null && s.lyrics!.isNotEmpty;
 
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: isCurrent
-                          ? Colors.deepPurpleAccent.withValues(alpha: 0.22)
-                          : Colors.white.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isCurrent
-                            ? Colors.purpleAccent.withValues(alpha: 0.65)
-                            : Colors.white.withValues(alpha: 0.08),
-                      ),
-                    ),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      onTap: () => _playOfflineQueue(songs, index),
-                      leading: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SongArtwork(
-                          song: s,
-                          width: 52,
-                          height: 52,
-                        ),
-                      ),
-                      title: Text(
-                        s.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: isCurrent ? Colors.amberAccent : Colors.white,
-                        ),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if ((s.singers ?? s.primaryArtists) != null &&
-                              (s.singers ?? s.primaryArtists)!.isNotEmpty)
-                            Text(
-                              s.singers ?? s.primaryArtists!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                          Row(
-                            children: [
-                              if (file != null)
-                                FutureBuilder<int>(
-                                  future: file.length(),
-                                  builder: (_, snap) {
-                                    if (!snap.hasData) return const SizedBox();
-                                    return Text(
-                                      _readableSize(snap.data!),
-                                      style: const TextStyle(
-                                        color: Colors.white54,
-                                        fontSize: 11.5,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              if (hasLyrics) ...[
-                                const SizedBox(width: 8),
-                                GestureDetector(
-                                  onTap: () => _showOfflineLyrics(s),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.purpleAccent.withValues(
-                                        alpha: 0.2,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Text(
-                                      'Lyrics',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Colors.purpleAccent,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isCurrent
+                              ? Colors.deepPurpleAccent.withValues(alpha: 0.22)
+                              : Colors.white.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isCurrent
+                                ? Colors.purpleAccent.withValues(alpha: 0.65)
+                                : Colors.white.withValues(alpha: 0.08),
                           ),
-                        ],
-                      ),
-                      trailing: Wrap(
-                        spacing: 0,
-                        children: [
-                          if (hasLyrics)
-                            IconButton(
-                              tooltip: 'View Lyrics',
-                              icon: const Icon(
-                                Icons.lyrics_rounded,
-                                size: 20,
-                                color: Colors.purpleAccent,
-                              ),
-                              onPressed: () => _showOfflineLyrics(s),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          onTap: () => _playOfflineQueue(songs, index),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: SongArtwork(
+                              song: s,
+                              width: 52,
+                              height: 52,
                             ),
-                          IconButton(
-                            tooltip: 'Play',
-                            icon: Icon(
-                              isCurrent
-                                  ? Icons.equalizer_rounded
-                                  : Icons.play_arrow_rounded,
+                          ),
+                          title: Text(
+                            s.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
                               color: isCurrent
                                   ? Colors.amberAccent
                                   : Colors.white,
                             ),
-                            onPressed: () => _playOfflineQueue(songs, index),
                           ),
-                          Builder(
-                            builder: (btnCtx) => IconButton(
-                              tooltip: 'Share',
-                              icon: const Icon(Icons.share_rounded, size: 20),
-                              onPressed: () => _shareSong(s, btnCtx),
-                            ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if ((s.singers ?? s.primaryArtists) != null &&
+                                  (s.singers ?? s.primaryArtists)!.isNotEmpty)
+                                Text(
+                                  s.singers ?? s.primaryArtists!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              Row(
+                                children: [
+                                  if (file != null)
+                                    FutureBuilder<int>(
+                                      future: file.length(),
+                                      builder: (_, snap) {
+                                        if (!snap.hasData) {
+                                          return const SizedBox();
+                                        }
+                                        return Text(
+                                          _readableSize(snap.data!),
+                                          style: const TextStyle(
+                                            color: Colors.white54,
+                                            fontSize: 11.5,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  if (hasLyrics) ...[
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: () => _showOfflineLyrics(s),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.purpleAccent.withValues(
+                                            alpha: 0.2,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Lyrics',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.purpleAccent,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            tooltip: 'Delete',
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              color: Colors.redAccent,
-                              size: 20,
-                            ),
-                            onPressed: () => _deleteSong(s),
+                          trailing: Wrap(
+                            spacing: 0,
+                            children: [
+                              if (hasLyrics)
+                                IconButton(
+                                  tooltip: 'View Lyrics',
+                                  icon: const Icon(
+                                    Icons.lyrics_rounded,
+                                    size: 20,
+                                    color: Colors.purpleAccent,
+                                  ),
+                                  onPressed: () => _showOfflineLyrics(s),
+                                ),
+                              IconButton(
+                                tooltip: 'Play',
+                                icon: Icon(
+                                  isCurrent
+                                      ? Icons.equalizer_rounded
+                                      : Icons.play_arrow_rounded,
+                                  color: isCurrent
+                                      ? Colors.amberAccent
+                                      : Colors.white,
+                                ),
+                                onPressed: () => _playOfflineQueue(songs, index),
+                              ),
+                              Builder(
+                                builder: (btnCtx) => IconButton(
+                                  tooltip: 'Share',
+                                  icon: const Icon(
+                                    Icons.share_rounded,
+                                    size: 20,
+                                  ),
+                                  onPressed: () => _shareSong(s, btnCtx),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: Colors.redAccent,
+                                  size: 20,
+                                ),
+                                onPressed: () => _deleteSong(s),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-      ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

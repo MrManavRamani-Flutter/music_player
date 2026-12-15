@@ -518,20 +518,46 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   children: [
                                     Positioned.fill(
                                       child: Center(
-                                        child: Container(
-                                          width: size * 1.02,
-                                          height: size * 1.02,
-                                          decoration: BoxDecoration(
-                                            gradient: RadialGradient(
-                                              colors: [
-                                                Colors.black.withValues(
-                                                  alpha: 0.6,
+                                        child: AnimatedBuilder(
+                                          animation: _rotationController,
+                                          builder: (_, _) {
+                                            final pulse =
+                                                0.5 +
+                                                0.5 *
+                                                    math.sin(
+                                                      _rotationController.value *
+                                                          4 *
+                                                          math.pi,
+                                                    );
+                                            final activeGlow = provider
+                                                    .audio
+                                                    .playing
+                                                ? (0.28 + pulse * 0.25)
+                                                : 0.14;
+                                            return Container(
+                                              width: size * 0.98,
+                                              height: size * 0.98,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                gradient: RadialGradient(
+                                                  colors: [
+                                                    const Color(
+                                                      0xFFFF2E93,
+                                                    ).withValues(
+                                                      alpha: activeGlow,
+                                                    ),
+                                                    const Color(
+                                                      0xFF7C4DFF,
+                                                    ).withValues(
+                                                      alpha: activeGlow * 0.6,
+                                                    ),
+                                                    Colors.transparent,
+                                                  ],
+                                                  radius: 0.9,
                                                 ),
-                                                Colors.transparent,
-                                              ],
-                                              radius: 0.85,
-                                            ),
-                                          ),
+                                              ),
+                                            );
+                                          },
                                         ),
                                       ),
                                     ),

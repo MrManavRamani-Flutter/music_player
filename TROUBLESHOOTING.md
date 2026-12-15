@@ -140,3 +140,4 @@ This document records every technical issue encountered in this repository along
   - Pre-`runApp()` async awaits in `main()` → Non-blocking initialization inside `SplashScreen`.
   - Temporary/single-file download checks → Permanent `offline_catalog_v1.json` with ID & name deduplication.
   - Legacy commented-out duplicate code blocks in `song.dart`, `api_service.dart`, `home_screen.dart`, and `player_screen.dart` removed.
+  - Endless 50-item horizontal `CategoryChips` strip (`lib/widgets/category_chips.dart`) removed and replaced with a compact Vibe Bar + 2-column `PlaylistsHubView` grid (`lib/widgets/playlists_hub_view.dart`) to eliminate horizontal scrolling.
