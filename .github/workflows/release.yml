@@ -68,59 +68,58 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Signed Ad-Hoc IPA (if signing secrets exist)
-        if: ${{ secrets.IOS_P12_BASE64 != '' && secrets.IOS_PROVISION_PROFILE_BASE64 != '' }}
+      - name: Build iOS IPA (Signed Ad-Hoc if secrets set, else Sideloadable IPA)
         env:
           IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
           IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
           IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
-          KEYCHAIN_PASSWORD=$(openssl rand -base64 16)
-          CERTIFICATE_PATH=$RUNNER_TEMP/certificate.p12
-          PROFILE_PATH=$RUNNER_TEMP/profile.mobileprovision
-
-          echo -n "$IOS_P12_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
-          echo -n "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PROFILE_PATH"
-
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$CERTIFICATE_PATH" -P "$IOS_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          UUID=$(security cms -D -i "$PROFILE_PATH" | plutil -extract UUID raw -)
-          cp "$PROFILE_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
-
-          cat <<EOF > $RUNNER_TEMP/ExportOptions.plist
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key>
-            <string>ad-hoc</string>
-            <key>teamID</key>
-            <string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key>
-            <string>manual</string>
-          </dict>
-          </plist>
-          EOF
-
-          flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
           mkdir -p release_assets
-          cp build/ios/ipa/*.ipa release_assets/FriendMusic-iOS-signed.ipa
+          if [[ -n "${IOS_P12_BASE64:-}" && -n "${IOS_PROVISION_PROFILE_BASE64:-}" ]]; then
+            echo "🔐 Signing secrets detected — building signed Ad-Hoc IPA..."
+            KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+            KEYCHAIN_PASSWORD=$(openssl rand -base64 16)
+            CERTIFICATE_PATH="$RUNNER_TEMP/certificate.p12"
+            PROFILE_PATH="$RUNNER_TEMP/profile.mobileprovision"
 
-      - name: Build Sideloadable iOS IPA (no Apple Developer account required)
-        if: ${{ secrets.IOS_P12_BASE64 == '' || secrets.IOS_PROVISION_PROFILE_BASE64 == '' }}
-        run: |
-          flutter build ios --release --no-codesign
-          mkdir -p Payload release_assets
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -r release_assets/FriendMusic-iOS-sideload.ipa Payload
-          rm -rf Payload
+            echo -n "$IOS_P12_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
+            echo -n "$IOS_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PROFILE_PATH"
+
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security import "$CERTIFICATE_PATH" -P "${IOS_P12_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+            mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+            UUID=$(security cms -D -i "$PROFILE_PATH" | plutil -extract UUID raw -)
+            cp "$PROFILE_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"$UUID".mobileprovision
+
+            printf '%s\n' \
+              '<?xml version="1.0" encoding="UTF-8"?>' \
+              '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+              '<plist version="1.0">' \
+              '<dict>' \
+              '  <key>method</key>' \
+              '  <string>ad-hoc</string>' \
+              "  <key>teamID</key>" \
+              "  <string>${APPLE_TEAM_ID:-}</string>" \
+              '  <key>signingStyle</key>' \
+              '  <string>manual</string>' \
+              '</dict>' \
+              '</plist>' > "$RUNNER_TEMP/ExportOptions.plist"
+
+            flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+            cp build/ios/ipa/*.ipa release_assets/FriendMusic-iOS-signed.ipa
+          else
+            echo "📦 No signing secrets configured — building sideloadable iOS IPA..."
+            flutter build ios --release --no-codesign
+            mkdir -p Payload
+            cp -R build/ios/iphoneos/Runner.app Payload/
+            zip -qr release_assets/FriendMusic-iOS-sideload.ipa Payload
+            rm -rf Payload
+          fi
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4
@@ -156,4 +155,3 @@ jobs:
             - **Android (`FriendMusic-Android.apk`)**: Download directly on Android and install.
             - **iOS (`FriendMusic-iOS-sideload.ipa` / `FriendMusic-iOS-signed.ipa`)**:
               - Install directly onto your iPhone without App Store using **Sideloadly**, **AltStore**, **SideStore**, or from Mac via `./scripts/release_cli.sh ios`.
-
