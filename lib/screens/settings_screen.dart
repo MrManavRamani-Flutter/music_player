@@ -5,6 +5,7 @@ import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
 import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/app_snackbar.dart';
 import '../widgets/audio_output_sheet.dart';
 import 'download_screen.dart';
 
@@ -27,9 +28,13 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: theme.scaffoldBackground,
       appBar: AppBar(
+        toolbarHeight: 46,
         backgroundColor: Colors.transparent,
         elevation: 0,
-        title: const Text('Settings & Themes'),
+        title: const Text(
+          'Settings & Themes',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+        ),
         centerTitle: true,
       ),
       body: Container(
@@ -381,10 +386,10 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     onTap: () {
                       ApiService.instance.clearCache();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('API memory cache cleared'),
-                        ),
+                      showAppSnackBar(
+                        context,
+                        'API memory cache cleared',
+                        icon: Icons.cleaning_services_rounded,
                       );
                     },
                   ),

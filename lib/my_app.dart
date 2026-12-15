@@ -71,8 +71,26 @@ class FriendMusicApp extends StatelessWidget {
               secondary: theme.preset.secondary,
               brightness: Brightness.dark,
             ),
-            snackBarTheme: const SnackBarThemeData(
+            snackBarTheme: SnackBarThemeData(
               behavior: SnackBarBehavior.floating,
+              backgroundColor: Color.alphaBlend(
+                theme.preset.secondary.withValues(alpha: 0.28),
+                theme.amoledBlack
+                    ? const Color(0xFF0E0E12)
+                    : const Color(0xFF1A0D2E),
+              ),
+              contentTextStyle: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              actionTextColor: theme.preset.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: theme.preset.primary.withValues(alpha: 0.55),
+                ),
+              ),
             ),
           ),
           home: const SplashScreen(),

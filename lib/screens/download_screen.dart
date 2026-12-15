@@ -7,6 +7,7 @@ import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/app_snackbar.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/synced_lyrics_sheet.dart';
 import 'player_screen.dart';
@@ -19,7 +20,11 @@ class DownloadScreen extends StatelessWidget {
     final songs = context.watch<LibraryProvider>().downloadedSongs;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Offline Vault (${songs.length})'),
+        toolbarHeight: 46,
+        title: Text(
+          'Offline Vault (${songs.length})',
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+        ),
         centerTitle: true,
         actions: [
           if (songs.isNotEmpty)
@@ -55,15 +60,19 @@ class DownloadsBody extends StatefulWidget {
 }
 
 class _DownloadsBodyState extends State<DownloadsBody> {
-  int _subTab = 0; // 0 = Downloaded, 1 = Downloading
+  // 0 = Downloading (Left), 1 = Downloaded (Right)
+  int _subTab = 1;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<LibraryProvider>().refreshDownloadedIndex();
+      if (!mounted) return;
+      final lib = context.read<LibraryProvider>();
+      if (lib.activeDownloads.isNotEmpty) {
+        setState(() => _subTab = 0);
       }
+      lib.refreshDownloadedIndex();
     });
   }
 
@@ -116,8 +125,10 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     );
     if (!mounted) return;
     if (deleted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Deleted "${song.name}" everywhere')),
+      showAppSnackBar(
+        context,
+        'Deleted "${song.name}" everywhere',
+        icon: Icons.delete_sweep_rounded,
       );
     }
   }
@@ -144,28 +155,23 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     showSyncedLyricsSheet(context, song);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final library = context.watch<LibraryProvider>();
-    final player = context.watch<PlayerProvider>();
-    final theme = context.watch<ThemeProvider>();
-    final songs = library.downloadedSongs;
-    final active = library.activeDownloads;
-    final isLandscape =
-        MediaQuery.orientationOf(context) == Orientation.landscape;
-
-    final autoSyncCard = Container(
-      margin: isLandscape
-          ? const EdgeInsets.fromLTRB(12, 4, 8, 8)
-          : const EdgeInsets.fromLTRB(16, 6, 16, 8),
-      padding: EdgeInsets.symmetric(
-        horizontal: isLandscape ? 12 : 14,
-        vertical: isLandscape ? 8 : 10,
-      ),
+  Widget _buildAutoSyncCard(LibraryProvider library, ThemeProvider theme) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
+        gradient: LinearGradient(
+          colors: [
+            theme.preset.secondary.withValues(alpha: 0.14),
+            Colors.white.withValues(alpha: 0.04),
+          ],
+        ),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: Border.all(
+          color: library.autoSyncTrendingEnabled
+              ? theme.preset.primary.withValues(alpha: 0.35)
+              : Colors.white.withValues(alpha: 0.1),
+        ),
       ),
       child: Row(
         children: [
@@ -175,6 +181,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                 : library.autoSyncTrendingEnabled
                 ? Icons.offline_bolt_rounded
                 : Icons.pause_circle_outline_rounded,
+            size: 20,
             color: library.autoSyncTrendingEnabled
                 ? theme.preset.primary
                 : Colors.white54,
@@ -191,7 +198,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                       ? 'Auto-Download: ON'
                       : 'Auto-Download: Stopped',
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
@@ -199,20 +206,23 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                 Text(
                   library.autoSyncTrendingEnabled
                       ? 'Tap Stop anytime to pause'
-                      : 'Paused — tap Resume anytime',
+                      : 'Paused — Resume picks up where stopped',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     color: Colors.white54,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           FilledButton.tonalIcon(
             style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              minimumSize: const Size(0, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             onPressed: () => library.togglePauseResumeTrendingSync(),
             icon: Icon(
@@ -223,112 +233,76 @@ class _DownloadsBodyState extends State<DownloadsBody> {
             ),
             label: Text(
               library.autoSyncTrendingEnabled ? 'Stop' : 'Resume',
-              style: const TextStyle(fontSize: 12),
+              style: const TextStyle(fontSize: 11.5),
             ),
           ),
         ],
       ),
     );
+  }
 
-    final segmentControls = isLandscape
-        ? Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
-            child: Column(
-              children: [
-                _SegmentButton(
-                  label: 'Downloaded (${songs.length})',
-                  icon: Icons.offline_pin_rounded,
-                  selected: _subTab == 0,
-                  accent: theme.preset.secondary,
-                  onTap: () => setState(() => _subTab = 0),
-                ),
-                const SizedBox(height: 8),
-                _SegmentButton(
-                  label: 'Downloading (${active.length})',
-                  icon: Icons.downloading_rounded,
-                  selected: _subTab == 1,
-                  accent: theme.preset.primary,
-                  onTap: () => setState(() => _subTab = 1),
-                ),
-              ],
-            ),
-          )
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SegmentButton(
-                    label: 'Downloaded (${songs.length})',
-                    icon: Icons.offline_pin_rounded,
-                    selected: _subTab == 0,
-                    accent: theme.preset.secondary,
-                    onTap: () => setState(() => _subTab = 0),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _SegmentButton(
-                    label: 'Downloading (${active.length})',
-                    icon: Icons.downloading_rounded,
-                    selected: _subTab == 1,
-                    accent: theme.preset.primary,
-                    onTap: () => setState(() => _subTab = 1),
-                  ),
-                ),
-              ],
-            ),
-          );
-
-    final activeListPane = _subTab == 1
-        ? _buildDownloadingList(
-            active,
-            library,
-            theme,
-            isLandscape: isLandscape,
-          )
-        : _buildDownloadedList(
-            songs,
-            player,
-            library,
-            theme,
-            isLandscape: isLandscape,
-          );
-
-    if (isLandscape) {
-      return RefreshIndicator(
-        onRefresh: library.refreshDownloadedIndex,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              width: 268,
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 84),
-                children: [
-                  autoSyncCard,
-                  segmentControls,
-                ],
-              ),
-            ),
-            VerticalDivider(
-              width: 1,
-              color: Colors.white.withValues(alpha: 0.08),
-            ),
-            Expanded(child: activeListPane),
-          ],
-        ),
-      );
-    }
+  @override
+  Widget build(BuildContext context) {
+    final library = context.watch<LibraryProvider>();
+    final player = context.watch<PlayerProvider>();
+    final theme = context.watch<ThemeProvider>();
+    final songs = library.downloadedSongs;
+    final active = library.activeDownloads;
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
 
     return RefreshIndicator(
       onRefresh: library.refreshDownloadedIndex,
       child: Column(
         children: [
-          autoSyncCard,
-          segmentControls,
-          const SizedBox(height: 8),
-          Expanded(child: activeListPane),
+          // Ultra-compact Segmented Toggle: LEFT = Downloading, RIGHT = Downloaded
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isLandscape ? 10 : 16,
+              4,
+              isLandscape ? 10 : 16,
+              6,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _SegmentButton(
+                    label: 'Downloading (${active.length})',
+                    icon: Icons.downloading_rounded,
+                    selected: _subTab == 0,
+                    accent: theme.preset.primary,
+                    onTap: () => setState(() => _subTab = 0),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _SegmentButton(
+                    label: 'Downloaded (${songs.length})',
+                    icon: Icons.offline_pin_rounded,
+                    selected: _subTab == 1,
+                    accent: theme.preset.secondary,
+                    onTap: () => setState(() => _subTab = 1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _subTab == 0
+                ? _buildDownloadingList(
+                    active,
+                    library,
+                    theme,
+                    isLandscape: isLandscape,
+                  )
+                : _buildDownloadedList(
+                    songs,
+                    player,
+                    library,
+                    theme,
+                    isLandscape: isLandscape,
+                  ),
+          ),
         ],
       ),
     );
@@ -343,22 +317,29 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     if (active.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          isLandscape ? 10 : 16,
+          4,
+          isLandscape ? 10 : 16,
+          isLandscape ? 80 : 140,
+        ),
         children: [
-          SizedBox(height: isLandscape ? 36 : 110),
+          _buildAutoSyncCard(library, theme),
+          SizedBox(height: isLandscape ? 24 : 80),
           Center(
             child: Column(
               children: [
                 const Icon(
                   Icons.cloud_done_rounded,
-                  size: 54,
+                  size: 48,
                   color: Colors.white38,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Text(
                   library.autoSyncTrendingEnabled
                       ? 'No active downloads right now'
                       : 'Auto-download is paused',
-                  style: const TextStyle(color: Colors.white70, fontSize: 15.5),
+                  style: const TextStyle(color: Colors.white70, fontSize: 15),
                 ),
                 if (!library.autoSyncTrendingEnabled) ...[
                   const SizedBox(height: 12),
@@ -376,16 +357,18 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     }
 
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
         isLandscape ? 10 : 16,
         4,
-        16,
+        isLandscape ? 10 : 16,
         isLandscape ? 88 : 168,
       ),
-      itemCount: active.length,
+      itemCount: active.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, i) {
-        final item = active[i];
+        if (i == 0) return _buildAutoSyncCard(library, theme);
+        final item = active[i - 1];
         final s = item.song;
         final pct = item.progress != null
             ? (item.progress! * 100).round()
@@ -486,20 +469,27 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     if (songs.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          isLandscape ? 10 : 16,
+          4,
+          isLandscape ? 10 : 16,
+          isLandscape ? 80 : 140,
+        ),
         children: [
-          SizedBox(height: isLandscape ? 36 : 120),
+          _buildAutoSyncCard(library, theme),
+          SizedBox(height: isLandscape ? 24 : 90),
           const Center(
             child: Column(
               children: [
                 Icon(
                   Icons.download_for_offline_outlined,
-                  size: 56,
+                  size: 52,
                   color: Colors.white38,
                 ),
-                SizedBox(height: 12),
+                SizedBox(height: 10),
                 Text(
                   'No songs downloaded yet',
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                  style: TextStyle(color: Colors.white70, fontSize: 15.5),
                 ),
               ],
             ),
@@ -508,193 +498,214 @@ class _DownloadsBodyState extends State<DownloadsBody> {
       );
     }
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        isLandscape ? 10 : 16,
+        4,
+        isLandscape ? 10 : 16,
+        isLandscape ? 88 : 168,
+      ),
+      itemCount: songs.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: 9),
+      itemBuilder: (context, idx) {
+        if (idx == 0) {
+          return Column(
             children: [
-              FutureBuilder<int>(
-                future: library.getTotalOfflineBytes(),
-                builder: (_, snap) {
-                  final sizeStr = snap.hasData
-                      ? ' • ${_readableSize(snap.data!)}'
-                      : '';
-                  return Text(
-                    '${songs.length} Offline Tracks$sizeStr',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white70,
+              _buildAutoSyncCard(library, theme),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  FutureBuilder<int>(
+                    future: library.getTotalOfflineBytes(),
+                    builder: (_, snap) {
+                      final sizeStr = snap.hasData
+                          ? ' • ${_readableSize(snap.data!)}'
+                          : '';
+                      return Text(
+                        '${songs.length} Offline Tracks$sizeStr',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white70,
+                        ),
+                      );
+                    },
+                  ),
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                  );
-                },
-              ),
-              FilledButton.tonalIcon(
-                onPressed: () => _playOfflineQueue(songs, 0),
-                icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                label: const Text('Play Offline'),
+                    onPressed: () => _playOfflineQueue(songs, 0),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                    label: const Text(
+                      'Play Offline',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
-        ),
-        Expanded(
-          child: ListView.separated(
-            padding: EdgeInsets.fromLTRB(
-              isLandscape ? 10 : 16,
-              4,
-              16,
-              isLandscape ? 88 : 168,
-            ),
-            itemCount: songs.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final s = songs[index];
-              final isCurrent =
-                  player.current?.id == s.id ||
-                  player.current?.localPath == s.localPath;
-              final file = s.localPath != null ? File(s.localPath!) : null;
-              final hasLyrics = s.lyrics != null && s.lyrics!.isNotEmpty;
+          );
+        }
 
-              return Container(
-                decoration: BoxDecoration(
-                  color: isCurrent
-                      ? theme.preset.secondary.withValues(alpha: 0.22)
-                      : Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: isCurrent
-                        ? theme.preset.primary.withValues(alpha: 0.75)
-                        : Colors.white.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  onTap: () => _playOfflineQueue(songs, index),
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SongArtwork(song: s, width: 52, height: 52),
-                  ),
-                  title: Text(
-                    s.name,
+        final index = idx - 1;
+        final s = songs[index];
+        final isCurrent =
+            player.current?.id == s.id ||
+            player.current?.localPath == s.localPath;
+        final file = s.localPath != null ? File(s.localPath!) : null;
+        final hasLyrics = s.lyrics != null && s.lyrics!.isNotEmpty;
+
+        return Container(
+          decoration: BoxDecoration(
+            gradient: isCurrent
+                ? LinearGradient(
+                    colors: [
+                      theme.preset.secondary.withValues(alpha: 0.34),
+                      theme.preset.primary.withValues(alpha: 0.16),
+                    ],
+                  )
+                : null,
+            color: isCurrent ? null : Colors.white.withValues(alpha: 0.055),
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: isCurrent
+                  ? theme.preset.primary.withValues(alpha: 0.85)
+                  : Colors.white.withValues(alpha: 0.09),
+            ),
+          ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 2,
+            ),
+            onTap: () => _playOfflineQueue(songs, index),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SongArtwork(song: s, width: 50, height: 50),
+            ),
+            title: Text(
+              s.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                color: isCurrent ? Colors.amberAccent : Colors.white,
+              ),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if ((s.singers ?? s.primaryArtists) != null &&
+                    (s.singers ?? s.primaryArtists)!.isNotEmpty)
+                  Text(
+                    s.singers ?? s.primaryArtists!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: isCurrent ? Colors.amberAccent : Colors.white,
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11.5,
                     ),
                   ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if ((s.singers ?? s.primaryArtists) != null &&
-                          (s.singers ?? s.primaryArtists)!.isNotEmpty)
-                        Text(
-                          s.singers ?? s.primaryArtists!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                Row(
+                  children: [
+                    if (file != null)
+                      FutureBuilder<int>(
+                        future: file.length(),
+                        builder: (_, snap) {
+                          if (!snap.hasData) return const SizedBox();
+                          return Text(
+                            _readableSize(snap.data!),
+                            style: const TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11,
+                            ),
+                          );
+                        },
+                      ),
+                    if (hasLyrics) ...[
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () => _showOfflineLyrics(s),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.preset.primary.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Lyrics',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: theme.preset.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      Row(
-                        children: [
-                          if (file != null)
-                            FutureBuilder<int>(
-                              future: file.length(),
-                              builder: (_, snap) {
-                                if (!snap.hasData) return const SizedBox();
-                                return Text(
-                                  _readableSize(snap.data!),
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 11.5,
-                                  ),
-                                );
-                              },
-                            ),
-                          if (hasLyrics) ...[
-                            const SizedBox(width: 8),
-                            GestureDetector(
-                              onTap: () => _showOfflineLyrics(s),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.preset.primary.withValues(
-                                    alpha: 0.2,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'Lyrics',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: theme.preset.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
                       ),
                     ],
+                  ],
+                ),
+              ],
+            ),
+            trailing: Wrap(
+              spacing: 0,
+              children: [
+                if (hasLyrics)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'View Lyrics',
+                    icon: Icon(
+                      Icons.lyrics_rounded,
+                      size: 19,
+                      color: theme.preset.primary,
+                    ),
+                    onPressed: () => _showOfflineLyrics(s),
                   ),
-                  trailing: Wrap(
-                    spacing: 0,
-                    children: [
-                      if (hasLyrics)
-                        IconButton(
-                          tooltip: 'View Lyrics',
-                          icon: Icon(
-                            Icons.lyrics_rounded,
-                            size: 20,
-                            color: theme.preset.primary,
-                          ),
-                          onPressed: () => _showOfflineLyrics(s),
-                        ),
-                      IconButton(
-                        tooltip: 'Play',
-                        icon: Icon(
-                          isCurrent
-                              ? Icons.equalizer_rounded
-                              : Icons.play_arrow_rounded,
-                          color: isCurrent ? Colors.amberAccent : Colors.white,
-                        ),
-                        onPressed: () => _playOfflineQueue(songs, index),
-                      ),
-                      Builder(
-                        builder: (btnCtx) => IconButton(
-                          tooltip: 'Share',
-                          icon: const Icon(Icons.share_rounded, size: 20),
-                          onPressed: () => _shareSong(s, btnCtx),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Delete',
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          color: Colors.redAccent,
-                          size: 20,
-                        ),
-                        onPressed: () => _deleteSong(s),
-                      ),
-                    ],
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Play',
+                  icon: Icon(
+                    isCurrent
+                        ? Icons.equalizer_rounded
+                        : Icons.play_arrow_rounded,
+                    color: isCurrent ? Colors.amberAccent : Colors.white,
+                  ),
+                  onPressed: () => _playOfflineQueue(songs, index),
+                ),
+                Builder(
+                  builder: (btnCtx) => IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Share',
+                    icon: const Icon(Icons.share_rounded, size: 19),
+                    onPressed: () => _shareSong(s, btnCtx),
                   ),
                 ),
-              );
-            },
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Delete',
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: Colors.redAccent,
+                    size: 19,
+                  ),
+                  onPressed: () => _deleteSong(s),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -721,7 +732,7 @@ class _SegmentButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
         decoration: BoxDecoration(
           color: selected
               ? accent.withValues(alpha: 0.25)

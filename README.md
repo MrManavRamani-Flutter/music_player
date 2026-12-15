@@ -19,7 +19,7 @@
 
 | Pillar | What You Get |
 | :--- | :--- |
-| 🎨 **Neon Concert Glass UI** | Floating frosted-glass AppBar, **auto-hide Bottom Nav → Side Floating Pill** on scroll, responsive **2-pane Landscape / Rotated layout**, 3-column/2-column **Playlists Hub**, and `NeonPulseLoader` animation |
+| 🎨 **Neon Concert Glass UI** | Slim frosted-glass AppBar, **3-column full-height Rotated Layout** (*Left Header Rail \| Middle Data \| Right Nav Rail*), **auto-hide Bottom Nav → Side Floating Pill** on scroll, theme-matched **1s SnackBars**, and `NeonPulseLoader` |
 | 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
 | ⚡ **Fast Smart Discovery** | 1-based progressive API calls (`10 → 20` songs + infinite scroll), **Playlist + Suggestions fallback** so every tab returns 10–20+ songs, per-query disk cache, and real byte-level `%` progress |
 | ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, plus permanent `.mp3` + cover thumbnail + lyrics storage |
@@ -50,7 +50,7 @@
 
 ### 4. Pro Audio Player, Auto Synced Lyrics, Ear Care & Call Handling
 - **Full-Queue Hardware Controls**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds double/triple-tap **Next / Previous**, Lock-Screen artwork, and real-time **System Volume Slider** (`MPVolumeView` / `AudioManager`).
-- **Auto Synced Lyrics (`Original` • `Hinglish` • `Hindi` • `English`)**: `LyricsService` automatically fetches time-synced LRC karaoke lyrics (`LRCLIB` + JioSaavn fallback) for the playing track, transliterates/translates into **Hinglish**, **Hindi**, or **English** using the `translator` package while keeping LRC timestamps intact, and highlights + auto-scrolls the live sung line with tap-to-seek (`SyncedLyricsSheet`).
+- **Instagram-Style Swipeable Live Karaoke Lyrics (`Hinglish` • `English` • `Hindi` • `Original`)**: Swipe Right → Left directly inside `PlayerScreen` to open live LRC karaoke lyrics (`Hinglish` default), featuring real-time word-by-word neon gradient fill (`ShaderMask`) that auto-scrolls with the beat, clean `...` overflow truncation on long titles, and tap-to-seek (`LyricsService` via `LRCLIB` + `translator`).
 - **Ear Care & Soft Sound Mode**: Protects hearing during extended headphone/earbud sessions with a gentle warm gain curve (`0.78`), **840ms smooth soft fade-in** on play/resume, automatic headphone **safe max volume cap** (`70%` default, adjustable `45%–100%` in Settings), and an Android hardware `Equalizer` softening harsh `>= 3.5 kHz` highs by `-4 dB`.
 - **Multi-Device Audio Output Picker (`AudioOutputSheet`)**: Lists all connected devices (*Phone Speaker*, *AirPods*, *Bluetooth Buds*, *Wired Headphones*, *iOS AirPlay Picker*) so you can route playback to a specific device or use Auto mode.
 - **Smart Call Handling**: Uses iOS CallKit (`CXCallObserver`) + `AudioSession` interruptions to **auto-pause** on incoming/outgoing calls and **auto-resume** when the call ends—staying paused if you manually stopped music before answering.

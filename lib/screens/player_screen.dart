@@ -6,15 +6,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/audio_route_service.dart';
+import '../core/lyrics_service.dart';
 import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/app_snackbar.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/neon_pulse_loader.dart';
 import '../widgets/smart_marquee_text.dart';
 import '../widgets/song_artwork.dart';
-import '../widgets/synced_lyrics_sheet.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -27,11 +29,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     with TickerProviderStateMixin {
   late final AnimationController _rotationController;
   late final AnimationController _needleController;
+  final PageController _pageController = PageController();
+  final ScrollController _lyricsScrollCtrl = ScrollController();
 
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<Duration?>? _durationSub;
 
   bool _isBuffering = false;
+  int _pageIndex = 0;
+
+  // Embedded Instagram-style swipeable karaoke lyrics state
+  LyricsLanguage _lyricsLang = LyricsLanguage.hinglish;
+  List<LrcLine> _lyricsLines = const [];
+  bool _lyricsLoading = false;
+  String? _loadedSongKey;
+  int _lastScrolledLyricIdx = -1;
+  final Map<LyricsLanguage, List<LrcLine>> _lyricsCacheByLang = {};
 
   @override
   void initState() {
@@ -86,7 +99,74 @@ class _PlayerScreenState extends State<PlayerScreen>
     _durationSub?.cancel();
     _rotationController.dispose();
     _needleController.dispose();
+    _pageController.dispose();
+    _lyricsScrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _ensureLyricsLoaded(Song song) {
+    final key = song.id.isNotEmpty ? song.id : song.name;
+    if (_loadedSongKey == key) return;
+    _loadedSongKey = key;
+    _lyricsCacheByLang.clear();
+    _lyricsLines = const [];
+    _lastScrolledLyricIdx = -1;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadLyricsForLang(song, _lyricsLang);
+    });
+  }
+
+  Future<void> _loadLyricsForLang(Song song, LyricsLanguage lang) async {
+    final cached = _lyricsCacheByLang[lang];
+    if (cached != null) {
+      setState(() {
+        _lyricsLang = lang;
+        _lyricsLines = cached;
+        _lyricsLoading = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _lyricsLang = lang;
+      _lyricsLoading = true;
+    });
+
+    final cacheId = song.id.isNotEmpty ? song.id : song.name;
+    final raw = await LyricsService.instance.resolveLyricsForSong(song);
+    if (!mounted) return;
+
+    List<LrcLine> parsed = const [];
+    if (raw != null && raw.trim().isNotEmpty) {
+      final converted = await LyricsService.instance.convertLyricsLanguage(
+        cacheId,
+        raw,
+        lang,
+      );
+      if (!mounted) return;
+      parsed = LyricsService.instance.parseLines(converted);
+    }
+
+    _lyricsCacheByLang[lang] = parsed;
+    setState(() {
+      _lyricsLines = parsed;
+      _lyricsLoading = false;
+    });
+  }
+
+  void _scrollLyricToCenter(int activeIdx) {
+    if (activeIdx < 0 || activeIdx == _lastScrolledLyricIdx) return;
+    _lastScrolledLyricIdx = activeIdx;
+    if (!_lyricsScrollCtrl.hasClients) return;
+    final targetOffset = (activeIdx * 68.0 - 110.0).clamp(
+      0.0,
+      _lyricsScrollCtrl.position.maxScrollExtent,
+    );
+    _lyricsScrollCtrl.animateTo(
+      targetOffset,
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _startRotation() {
@@ -106,8 +186,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _downloadCurrent(Song song) async {
     final url = song.bestAudio;
     if (url == null || url.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No downloadable audio URL available.')),
+      showAppSnackBar(
+        context,
+        'No downloadable audio URL available.',
+        icon: Icons.error_outline_rounded,
       );
       return;
     }
@@ -118,19 +200,25 @@ class _PlayerScreenState extends State<PlayerScreen>
     final saved = await library.downloadSongWithProgress(song);
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          saved != null
-              ? 'Downloaded "${song.name}" offline'
-              : 'Failed to download "${song.name}"',
-        ),
-      ),
+    showAppSnackBar(
+      context,
+      saved != null
+          ? 'Downloaded "${song.name}" offline'
+          : 'Failed to download "${song.name}"',
+      icon: saved != null
+          ? Icons.offline_pin_rounded
+          : Icons.error_outline_rounded,
     );
   }
 
-  void _openLyricsSheet(BuildContext ctx, Song song) {
-    showSyncedLyricsSheet(ctx, song);
+  void _toggleLyricsPage() {
+    if (!_pageController.hasClients) return;
+    final target = _pageIndex == 1 ? 0 : 1;
+    _pageController.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   String buildSongDescription(Song s) {
@@ -160,13 +248,48 @@ class _PlayerScreenState extends State<PlayerScreen>
     final theme = context.watch<ThemeProvider>();
     final Song? current = provider.current;
     final bool loading = provider.loading;
+    if (current != null) {
+      _ensureLyricsLoaded(current);
+    }
 
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
+        toolbarHeight: 46,
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: const BackButton(color: Colors.white),
+        title: current == null
+            ? null
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: _pageIndex == 0 ? 18 : 7,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: _pageIndex == 0
+                          ? theme.preset.primary
+                          : Colors.white30,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    width: _pageIndex == 1 ? 18 : 7,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: _pageIndex == 1
+                          ? theme.preset.primary
+                          : Colors.white30,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ],
+              ),
+        centerTitle: true,
         actions: [
           ValueListenableBuilder<AudioRouteInfo>(
             valueListenable: AudioRouteService.instance.routeNotifier,
@@ -187,14 +310,18 @@ class _PlayerScreenState extends State<PlayerScreen>
           ),
           if (current != null)
             IconButton(
-              tooltip: 'Lyrics',
+              tooltip: _pageIndex == 1 ? 'Show Player' : 'Swipe / Live Lyrics',
               icon: Icon(
                 Icons.lyrics_rounded,
-                color: (current.lyrics != null && current.lyrics!.isNotEmpty)
-                    ? Colors.purpleAccent
+                color: _pageIndex == 1
+                    ? Colors.amberAccent
+                    : (_lyricsLines.isNotEmpty ||
+                          (current.lyrics != null &&
+                              current.lyrics!.isNotEmpty))
+                    ? theme.preset.primary
                     : Colors.white70,
               ),
-              onPressed: () => _openLyricsSheet(context, current),
+              onPressed: _toggleLyricsPage,
             ),
           if (current != null)
             IconButton(
@@ -547,96 +674,507 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ),
                       );
 
-                      if (isLandscape) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                          child: Row(
-                            children: [
-                              Expanded(flex: 4, child: discStage),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                flex: 6,
-                                child: Center(
-                                  child: SingleChildScrollView(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        infoCard,
-                                        const SizedBox(height: 8),
-                                        _ProgressBar(
-                                          audio: provider.audio,
-                                          onSeek: (pos) => provider.seek(pos),
+                      final playerStage = isLandscape
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+                              child: Row(
+                                children: [
+                                  Expanded(flex: 4, child: discStage),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    flex: 6,
+                                    child: Center(
+                                      child: SingleChildScrollView(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            infoCard,
+                                            const SizedBox(height: 6),
+                                            _ProgressBar(
+                                              audio: provider.audio,
+                                              onSeek: (pos) =>
+                                                  provider.seek(pos),
+                                            ),
+                                            _ControlsRow(
+                                              onPlayPause: () =>
+                                                  provider.togglePlay(),
+                                              onPrev: () async {
+                                                if (loading) return;
+                                                await _onPrev();
+                                              },
+                                              onNext: () async {
+                                                if (loading) return;
+                                                await _onNext();
+                                              },
+                                              audio: provider.audio,
+                                            ),
+                                            Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                  ),
+                                              child: volumeRow,
+                                            ),
+                                            _buildSwipeLyricsHint(theme),
+                                          ],
                                         ),
-                                        _ControlsRow(
-                                          onPlayPause: () =>
-                                              provider.togglePlay(),
-                                          onPrev: () async {
-                                            if (loading) return;
-                                            await _onPrev();
-                                          },
-                                          onNext: () async {
-                                            if (loading) return;
-                                            await _onNext();
-                                          },
-                                          audio: provider.audio,
-                                        ),
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                          ),
-                                          child: volumeRow,
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
-                        );
-                      }
+                            )
+                          : Column(
+                              children: [
+                                const SizedBox(height: 4),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                  ),
+                                  child: infoCard,
+                                ),
+                                const SizedBox(height: 10),
+                                Expanded(child: discStage),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                  ),
+                                  child: _ProgressBar(
+                                    audio: provider.audio,
+                                    onSeek: (pos) => provider.seek(pos),
+                                  ),
+                                ),
+                                _ControlsRow(
+                                  onPlayPause: () => provider.togglePlay(),
+                                  onPrev: () async {
+                                    if (loading) return;
+                                    await _onPrev();
+                                  },
+                                  onNext: () async {
+                                    if (loading) return;
+                                    await _onNext();
+                                  },
+                                  audio: provider.audio,
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                  ),
+                                  child: volumeRow,
+                                ),
+                                _buildSwipeLyricsHint(theme),
+                                const SizedBox(height: 6),
+                              ],
+                            );
 
-                      return Column(
-                        children: [
-                          const SizedBox(height: 12),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            child: infoCard,
-                          ),
-                          const SizedBox(height: 18),
-                          Expanded(child: discStage),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: _ProgressBar(
-                              audio: provider.audio,
-                              onSeek: (pos) => provider.seek(pos),
-                            ),
-                          ),
-                          _ControlsRow(
-                            onPlayPause: () => provider.togglePlay(),
-                            onPrev: () async {
-                              if (loading) return;
-                              await _onPrev();
-                            },
-                            onNext: () async {
-                              if (loading) return;
-                              await _onNext();
-                            },
-                            audio: provider.audio,
-                          ),
-                          const SizedBox(height: 6),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: volumeRow,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
+                      final lyricsPage = _buildEmbeddedLyricsPage(
+                        current,
+                        provider,
+                        theme,
+                        isLandscape: isLandscape,
+                      );
+
+                      return PageView(
+                        controller: _pageController,
+                        onPageChanged: (i) => setState(() => _pageIndex = i),
+                        children: [playerStage, lyricsPage],
                       );
                     },
                   ),
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildSwipeLyricsHint(ThemeProvider theme) {
+    return GestureDetector(
+      onTap: _toggleLyricsPage,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.lyrics_rounded,
+              size: 14,
+              color: theme.preset.primary,
+            ),
+            const SizedBox(width: 5),
+            const Text(
+              'Swipe left for Live Lyrics',
+              style: TextStyle(
+                fontSize: 11,
+                color: Colors.white60,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(width: 3),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 15,
+              color: Colors.white54,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmbeddedLyricsPage(
+    Song song,
+    PlayerProvider provider,
+    ThemeProvider theme, {
+    required bool isLandscape,
+  }) {
+    final hasTimestamps = _lyricsLines.any((l) => l.timestamp != null);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        isLandscape ? 18 : 16,
+        4,
+        isLandscape ? 18 : 16,
+        8,
+      ),
+      child: Column(
+        children: [
+          // Slim Lyrics Header: Artwork + Song Name (...) + Language Switcher
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SongArtwork(song: song, width: 34, height: 34),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            song.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            song.singers ?? song.primaryArtists ?? 'Now Playing',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white60,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 28),
+                      ),
+                      onPressed: _toggleLyricsPage,
+                      icon: const Icon(
+                        Icons.album_rounded,
+                        size: 16,
+                        color: Colors.white70,
+                      ),
+                      label: const Text(
+                        'Player',
+                        style: TextStyle(fontSize: 11.5, color: Colors.white70),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      LyricsLanguage.hinglish,
+                      LyricsLanguage.english,
+                      LyricsLanguage.hindi,
+                      LyricsLanguage.original,
+                    ].map((lang) {
+                      final selected = _lyricsLang == lang;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            lang.label,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: selected
+                                  ? FontWeight.bold
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          selected: selected,
+                          selectedColor: theme.preset.primary.withValues(
+                            alpha: 0.42,
+                          ),
+                          backgroundColor: Colors.white.withValues(alpha: 0.07),
+                          side: BorderSide(
+                            color: selected
+                                ? theme.preset.primary
+                                : Colors.white12,
+                          ),
+                          onSelected: (_) => _loadLyricsForLang(song, lang),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // Live Fill-as-it-Plays Synced Karaoke Reader
+          Expanded(
+            child: _lyricsLoading
+                ? Center(
+                    child: NeonPulseLoader(
+                      size: 64,
+                      primaryColor: theme.preset.primary,
+                      secondaryColor: theme.preset.secondary,
+                      label: 'Generating ${_lyricsLang.label} lyrics...',
+                      sublabel: 'Syncing timestamps with music',
+                    ),
+                  )
+                : _lyricsLines.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.lyrics_outlined,
+                          size: 46,
+                          color: Colors.white38,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Lyrics not found for this track yet.',
+                          style: TextStyle(color: Colors.white70, fontSize: 14),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            _lyricsCacheByLang.clear();
+                            _loadLyricsForLang(song, _lyricsLang);
+                          },
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: const Text('Retry Lyrics'),
+                        ),
+                      ],
+                    ),
+                  )
+                : StreamBuilder<Duration>(
+                    stream: provider.audio.positionStream,
+                    builder: (_, snap) {
+                      final pos = snap.data ?? provider.audio.position;
+                      int activeIdx = -1;
+                      if (hasTimestamps) {
+                        for (var i = 0; i < _lyricsLines.length; i++) {
+                          final ts = _lyricsLines[i].timestamp;
+                          if (ts != null && pos >= ts) {
+                            activeIdx = i;
+                          }
+                        }
+                        if (activeIdx >= 0) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _scrollLyricToCenter(activeIdx);
+                          });
+                        }
+                      }
+
+                      // Compute smooth fill progress (0.0 -> 1.0) across active line duration
+                      double fillRatio = 1.0;
+                      if (hasTimestamps && activeIdx >= 0) {
+                        final startMs =
+                            _lyricsLines[activeIdx].timestamp?.inMilliseconds ??
+                            0;
+                        int endMs = startMs + 3800;
+                        for (
+                          var j = activeIdx + 1;
+                          j < _lyricsLines.length;
+                          j++
+                        ) {
+                          final nextTs = _lyricsLines[j].timestamp;
+                          if (nextTs != null) {
+                            endMs = nextTs.inMilliseconds;
+                            break;
+                          }
+                        }
+                        final span = (endMs - startMs).clamp(600, 15000);
+                        fillRatio = ((pos.inMilliseconds - startMs) / span)
+                            .clamp(0.04, 1.0);
+                      }
+
+                      return ListView.builder(
+                        controller: _lyricsScrollCtrl,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 20,
+                        ),
+                        itemCount: _lyricsLines.length,
+                        itemBuilder: (ctx, i) {
+                          final line = _lyricsLines[i];
+                          final isActive = i == activeIdx;
+                          final isPast = activeIdx >= 0 && i < activeIdx;
+
+                          return GestureDetector(
+                            onTap: line.timestamp != null
+                                ? () => provider.seek(line.timestamp!)
+                                : null,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: isActive ? 12 : 8,
+                              ),
+                              decoration: isActive
+                                  ? BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          theme.preset.secondary.withValues(
+                                            alpha: 0.34,
+                                          ),
+                                          theme.preset.primary.withValues(
+                                            alpha: 0.2,
+                                          ),
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: theme.preset.primary.withValues(
+                                          alpha: 0.65,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  if (isActive) ...[
+                                    Icon(
+                                      Icons.equalizer_rounded,
+                                      size: 17,
+                                      color: Colors.amberAccent,
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: isActive
+                                        ? ShaderMask(
+                                            blendMode: BlendMode.srcIn,
+                                            shaderCallback: (bounds) =>
+                                                LinearGradient(
+                                                  colors: [
+                                                    Colors.amberAccent,
+                                                    theme.preset.primary,
+                                                    Colors.white54,
+                                                  ],
+                                                  stops: [
+                                                    (fillRatio * 0.85).clamp(
+                                                      0.0,
+                                                      1.0,
+                                                    ),
+                                                    fillRatio.clamp(0.0, 1.0),
+                                                    (fillRatio + 0.06).clamp(
+                                                      0.0,
+                                                      1.0,
+                                                    ),
+                                                  ],
+                                                ).createShader(bounds),
+                                            child: Text(
+                                              line.text,
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 18,
+                                                height: 1.4,
+                                                fontWeight: FontWeight.w800,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          )
+                                        : Text(
+                                            line.text,
+                                            maxLines: 3,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              height: 1.45,
+                                              fontWeight: FontWeight.w500,
+                                              color: isPast
+                                                  ? Colors.white38
+                                                  : Colors.white70,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+
+          // Compact Mini Transport Controls while reading Live Lyrics
+          Row(
+            children: [
+              Expanded(
+                child: _ProgressBar(
+                  audio: provider.audio,
+                  onSeek: (pos) => provider.seek(pos),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(
+                  Icons.skip_previous_rounded,
+                  color: Colors.white,
+                ),
+                onPressed: provider.loading ? null : _onPrev,
+              ),
+              IconButton(
+                icon: Icon(
+                  provider.audio.playing
+                      ? Icons.pause_circle_filled_rounded
+                      : Icons.play_circle_filled_rounded,
+                  color: theme.preset.primary,
+                  size: 36,
+                ),
+                onPressed: () => provider.togglePlay(),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
+                onPressed: provider.loading ? null : _onNext,
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

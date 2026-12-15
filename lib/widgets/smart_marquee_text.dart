@@ -55,3 +55,4 @@ class SmartMarqueeText extends StatelessWidget {
     );
   }
 }
+
