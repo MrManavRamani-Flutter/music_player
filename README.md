@@ -1,0 +1,107 @@
+# Friend Music 🎵
+
+A modern Flutter music streaming and offline download application built with Material 3, `just_audio`, and `Provider`. Search songs and artists via the JioSaavn API, stream high-quality audio with a vinyl-inspired player UI, manage playback queues with smart song suggestions, and download tracks for offline listening.
+
+---
+
+## ✨ Features
+
+### 🔍 Search & Discovery
+- **Instant Startup Preloading**: Warms up the API on app launch and loads cached default songs from `shared_preferences` immediately (`0 ms` wait) while refreshing fresh tracks in the background.
+- **Fast Cached API Calls**: Persistent HTTP keep-alive, gzip compression, in-memory TTL response caching, and automatic request cancellation (`CancelToken`) on rapid typing.
+- **Debounced Live Search & Pagination**: Search songs and artists in real time with a 300 ms debounce, infinite-scroll pagination, and pull-to-refresh support.
+- **Quick Category & Chart Chips**: Browse curated genres, charts, playlists, and top artists loaded from `assets/categories.json` (e.g., *India Superhits Top 50*, *Trending Today*, *Best of Romance Hindi*, *Arijit Singh*, *Best of 90s*).
+
+### ❤️ Priority Favorites & Smart Auto-Download
+- **Listen-Count Priority Favorites (`FavoritesScreen`)**: Automatically tracks how many times each song is played and ranks your most-listened tracks (2+ plays or manually ❤️ favorited) in priority order, with a quick-play strip on the home screen.
+- **3-Play Auto-Download**: Automatically downloads any song for offline listening as soon as you play it **3 times** (if not already downloaded).
+- **Offline-First Playback**: Automatically plays from the local `.mp3` file when a song is already downloaded, eliminating buffering and saving mobile data.
+
+### 🎧 Audio Player & Queue Management
+- **Vinyl Turntable UI**: Animated rotating vinyl disc with album artwork, dynamic blurred backdrop, and an animated tonearm needle synced to playback state.
+- **Glassmorphic Track Info Card**: Displays song title, primary artists, and a scrolling marquee with album, singer, language, and release year metadata.
+- **Full Playback Controls**: Play/pause, seekable progress bar, previous/next track navigation, shuffle mode (preserving original queue order), and loop modes (`Off`, `Repeat One`, `Repeat All`).
+- **Smart Auto-Queue & Suggestions**: Automatically fetches and appends non-duplicate recommended songs (`/songs/{id}/suggestions`) when reaching the end of the queue, with built-in failure backoff.
+- **Interactive Queue Bottom Sheet**: View the current playlist, see the active track indicator, and jump to any song in the queue.
+- **Persistent Mini-Player**: Quick-access mini-player bar on the home screen with scrolling track info and play/pause toggle.
+
+### ⬇️ Offline Downloads
+- **One-Tap Song Downloads**: Download songs directly from search results in high quality (`.mp3`) using `dio` with safe filename sanitization and storage permission handling.
+- **Downloads Manager (`DownloadScreen`)**:
+  - Lists all downloaded `.mp3` tracks stored in the app's `MusicDownloads` directory.
+  - Displays file sizes in human-readable format (`B`, `KB`, `MB`).
+  - Play downloaded tracks offline directly in the app's audio player.
+  - Share downloaded audio files with other apps via `share_plus`.
+  - Pull-to-refresh and delete downloaded tracks.
+
+### 🌐 Networking & Architecture
+- **Structured `Result<T>` Pattern**: Type-safe success/error handling across `ApiService` and `MusicRepository`.
+- **Resilient API Client**: Configurable timeouts, automatic retries with exponential backoff, structured request/response logging, and connectivity awareness.
+- **Clean State Management**: Separation of concerns with `SearchProvider` and `PlayerProvider` using `provider`.
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Framework** | Flutter (`3.50.x`) & Dart (`3.14.x`) |
+| **State Management** | `provider` |
+| **Audio Playback** | `just_audio` |
+| **Networking** | `dio` |
+| **Image Caching** | `cached_network_image` |
+| **Local Storage** | `shared_preferences`, `path_provider` |
+| **Permissions & Sharing** | `permission_handler`, `share_plus` |
+| **UI Enhancements** | `marquee`, `connectivity_plus` |
+
+---
+
+## 📁 Project Structure
+
+```text
+lib/
+├── main.dart                     # App entry point
+├── my_app.dart                   # MaterialApp, ThemeData, and MultiProvider setup
+├── core/
+│   ├── api_service.dart          # HTTP client, retries, logging, and API endpoints
+│   ├── download_service.dart     # Offline MP3 downloader & permission handling
+│   └── result.dart               # Generic Result<T> wrapper for success/error states
+├── model/
+│   └── song.dart                 # Song, Artist, ImageInfo, DownloadUrl models
+├── providers/
+│   ├── player_provider.dart      # AudioPlayer lifecycle, queue, shuffle, loop, suggestions
+│   └── search_provider.dart      # Debounced search state & error handling
+├── repositories/
+│   └── music_repository.dart     # Maps API responses to Song models & caches queries
+├── screens/
+│   ├── home_screen.dart          # Search bar, category chips, song list, mini-player
+│   ├── player_screen.dart        # Full-screen vinyl player, controls, queue bottom sheet
+│   └── download_screen.dart      # Offline downloads list, playback, and sharing
+└── widgets/
+    ├── category_chips.dart       # Horizontal scrollable category chips
+    └── song_tile.dart            # Song card with artwork, artist info, play & download actions
+```
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+- Flutter SDK `>= 3.50.0`
+- Dart SDK `>= 3.14.0`
+- Android Studio / Xcode for mobile builds
+
+### Installation
+```bash
+# 1. Install dependencies
+flutter pub get
+
+# 2. Run static analysis
+flutter analyze
+
+# 3. Run tests
+flutter test
+
+# 4. Run the app
+flutter run
+```

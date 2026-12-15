@@ -1,0 +1,263 @@
+{
+  "success": true,
+  "data": {
+    "topQuery": {
+      "results": [
+        {
+          "id": 569172,
+          "title": "Imagine Dragons",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.sop.saavncdn.com/Imagine-Dragons-20240826053547-500x500.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.sop.saavncdn.com/Imagine-Dragons-20240826053547-500x500.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/Imagine-Dragons-20240826053547-500x500.jpg"
+            }
+          ],
+          "url": "https://www.jiosaavn.com/shows/imagine-dragons/1/ZXgY,XeYkU8_",
+          "type": "show",
+          "description": "Show"
+        }
+      ],
+      "position": 0
+    },
+    "songs": {
+      "results": [
+        {
+          "id": "1ZDlyUiL",
+          "title": "Believer (Imagine Dragons cover)",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-500x500.jpg"
+            }
+          ],
+          "album": "Believer (Imagine Dragons cover)",
+          "url": "https://www.jiosaavn.com/song/believer-imagine-dragons-cover/QTIvXQ1lXn8",
+          "type": "song",
+          "description": "Believer (Imagine Dragons cover) · Polina Cherkas",
+          "primaryArtists": "Polina Cherkas",
+          "singers": "Polina Cherkas",
+          "language": "instrumental"
+        },
+        {
+          "id": "z4t7KMUi",
+          "title": "Wrecked (16-Bit Imagine Dragons Emulation)",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-500x500.jpg"
+            }
+          ],
+          "album": "The Impossible Game Soundtrack, Vol. 66",
+          "url": "https://www.jiosaavn.com/song/wrecked-16-bit-imagine-dragons-emulation/ClwfBj99Ylo",
+          "type": "song",
+          "description": "The Impossible Game Soundtrack, Vol. 66 · Arcade Player",
+          "primaryArtists": "Arcade Player",
+          "singers": "Arcade Player",
+          "language": "instrumental"
+        },
+        {
+          "id": "vN7JbuxG",
+          "title": "Wrecked (8-Bit Imagine Dragons Emulation)",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/402/By-Request-Vol-140-Instrumental-2021-20210714075117-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/402/By-Request-Vol-140-Instrumental-2021-20210714075117-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/402/By-Request-Vol-140-Instrumental-2021-20210714075117-500x500.jpg"
+            }
+          ],
+          "album": "By Request, Vol. 140",
+          "url": "https://www.jiosaavn.com/song/wrecked-8-bit-imagine-dragons-emulation/BiZcexZFT3Q",
+          "type": "song",
+          "description": "By Request, Vol. 140 · 8-Bit Arcade",
+          "primaryArtists": "8-Bit Arcade",
+          "singers": "8-Bit Arcade",
+          "language": "instrumental"
+        }
+      ],
+      "position": 3
+    },
+    "albums": {
+      "results": [
+        {
+          "id": 41595746,
+          "title": "Believer (Imagine Dragons cover)",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/209/Believer-Imagine-Dragons-cover-Instrumental-2023-20230112065313-500x500.jpg"
+            }
+          ],
+          "artist": "Polina Cherkas",
+          "url": "https://www.jiosaavn.com/album/believer-imagine-dragons-cover/J9-4wt2bh6k_",
+          "type": "album",
+          "description": "2023 · Instrumental Album · Polina Cherkas",
+          "year": 2023,
+          "songIds": "1ZDlyUiL",
+          "language": "instrumental"
+        },
+        {
+          "id": 48038067,
+          "title": "Children of the Sky (Imagine Dragons Epic Cover) - no vocal (No vocal version)",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/987/Children-of-the-Sky-Imagine-Dragons-Epic-Cover-no-vocal-No-vocal-version-Instrumental-2023-20230908140205-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/987/Children-of-the-Sky-Imagine-Dragons-Epic-Cover-no-vocal-No-vocal-version-Instrumental-2023-20230908140205-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/987/Children-of-the-Sky-Imagine-Dragons-Epic-Cover-no-vocal-No-vocal-version-Instrumental-2023-20230908140205-500x500.jpg"
+            }
+          ],
+          "artist": "AYDUmusic",
+          "url": "https://www.jiosaavn.com/album/children-of-the-sky-imagine-dragons-epic-cover-no-vocal-no-vocal-version/IB3vLpuONws_",
+          "type": "album",
+          "description": "2023 · Instrumental Album · AYDUmusic",
+          "year": 2023,
+          "songIds": "rKchlOjI",
+          "language": "instrumental"
+        },
+        {
+          "id": 16496365,
+          "title": "Ibiza Deep House Summer Party Mix 2019",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/879/Ibiza-Deep-House-Summer-Party-Mix-2019-Instrumental-2019-20190705233510-50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/879/Ibiza-Deep-House-Summer-Party-Mix-2019-Instrumental-2019-20190705233510-150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/879/Ibiza-Deep-House-Summer-Party-Mix-2019-Instrumental-2019-20190705233510-500x500.jpg"
+            }
+          ],
+          "artist": "Various Artists",
+          "url": "https://www.jiosaavn.com/album/ibiza-deep-house-summer-party-mix-2019/WAFLbOcpB0A_",
+          "type": "album",
+          "description": "2019 · Instrumental Album · Various Artists",
+          "year": 2019,
+          "songIds": [
+            "82k_LZL-",
+            "vbyZ_0SQ",
+            "EdUCWXXS",
+            "X-n09Z0e",
+            "Uo8kEtWd",
+            "cPvV_uQK",
+            "cNXMUAKo",
+            "CpriU8p1",
+            "uyOvp2xu",
+            "CkCVBZgI",
+            "xMlrV3Zg",
+            "nuHwKFRx",
+            "HjBWU5wZ",
+            "Cfy6MBn4",
+            "xIKa0YUT",
+            "N7Q5KdJt",
+            "dOwhl4Ms",
+            "fbnWoAuG"
+          ],
+          "language": "instrumental"
+        }
+      ],
+      "position": 4
+    },
+    "artists": {
+      "results": [
+        {
+          "id": 599452,
+          "title": "Imagine Dragons",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/artists/Imagine_Dragons_50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/artists/Imagine_Dragons_150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/artists/Imagine_Dragons_500x500.jpg"
+            }
+          ],
+          "type": "artist",
+          "description": "Singer",
+          "position": 1
+        }
+      ],
+      "position": 2
+    },
+    "playlists": {
+      "results": [
+        {
+          "id": 154025790,
+          "title": "Let's Play - Imagine Dragons",
+          "image": [
+            {
+              "quality": "50x50",
+              "url": "https://c.saavncdn.com/editorial/Let_sPlayImagineDragons_20241130100159_50x50.jpg"
+            },
+            {
+              "quality": "150x150",
+              "url": "https://c.saavncdn.com/editorial/Let_sPlayImagineDragons_20241130100159_150x150.jpg"
+            },
+            {
+              "quality": "500x500",
+              "url": "https://c.saavncdn.com/editorial/Let_sPlayImagineDragons_20241130100159_500x500.jpg"
+            }
+          ],
+          "url": "https://www.jiosaavn.com/featured/lets-play-imagine-dragons/RgGxJg6gKsduOxiEGmm6lQ__",
+          "type": "playlist",
+          "language": "english",
+          "description": "Saavn Editor"
+        }
+      ],
+      "position": 1
+    }
+  }
+}

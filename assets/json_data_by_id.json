@@ -1,0 +1,111 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": "z4t7KMUi",
+      "name": "Wrecked (16-Bit Imagine Dragons Emulation)",
+      "type": "song",
+      "year": 2021,
+      "releaseDate": "2021-07-30",
+      "duration": 239,
+      "label": "8-Bit Arcade",
+      "explicitContent": false,
+      "playCount": 7,
+      "language": "instrumental",
+      "hasLyrics": false,
+      "lyricsId": null,
+      "url": "https://www.jiosaavn.com/song/wrecked-16-bit-imagine-dragons-emulation/ClwfBj99Ylo",
+      "copyright": "℗ 2021 8-Bit Arcade",
+      "album": {
+        "id": 28629467,
+        "name": "The Impossible Game Soundtrack, Vol. 66",
+        "url": "https://www.jiosaavn.com/album/the-impossible-game-soundtrack-vol.-66/MnXY6g,Rkt8_"
+      },
+      "artists": {
+        "primary": [
+          {
+            "id": 5464631,
+            "name": "Arcade Player",
+            "role": "primary_artists",
+            "image": [
+              {
+                "quality": "50x50",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-50x50.jpg"
+              },
+              {
+                "quality": "150x150",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-150x150.jpg"
+              },
+              {
+                "quality": "500x500",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-500x500.jpg"
+              }
+            ],
+            "type": "artist",
+            "url": "https://www.jiosaavn.com/artist/arcade-player-songs/zNHmMAEtU5s_"
+          }
+        ],
+        "featured": [],
+        "all": [
+          {
+            "id": 5464631,
+            "name": "Arcade Player",
+            "role": "singer",
+            "image": [
+              {
+                "quality": "50x50",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-50x50.jpg"
+              },
+              {
+                "quality": "150x150",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-150x150.jpg"
+              },
+              {
+                "quality": "500x500",
+                "url": "https://c.saavncdn.com/860/Fortnite-Battle-Royale-Theme--English-2018-20180829224421-500x500.jpg"
+              }
+            ],
+            "type": "artist",
+            "url": "https://www.jiosaavn.com/artist/arcade-player-songs/zNHmMAEtU5s_"
+          }
+        ]
+      },
+      "image": [
+        {
+          "quality": "50x50",
+          "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-50x50.jpg"
+        },
+        {
+          "quality": "150x150",
+          "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-150x150.jpg"
+        },
+        {
+          "quality": "500x500",
+          "url": "https://c.saavncdn.com/501/The-Impossible-Game-Soundtrack-Vol-66-Instrumental-2021-20210721093738-500x500.jpg"
+        }
+      ],
+      "downloadUrl": [
+        {
+          "quality": "12kbps",
+          "url": "https://aac.saavncdn.com/501/8893de265520fb6b166ea2e38a87aaa9_12.mp4"
+        },
+        {
+          "quality": "48kbps",
+          "url": "https://aac.saavncdn.com/501/8893de265520fb6b166ea2e38a87aaa9_48.mp4"
+        },
+        {
+          "quality": "96kbps",
+          "url": "https://aac.saavncdn.com/501/8893de265520fb6b166ea2e38a87aaa9_96.mp4"
+        },
+        {
+          "quality": "160kbps",
+          "url": "https://aac.saavncdn.com/501/8893de265520fb6b166ea2e38a87aaa9_160.mp4"
+        },
+        {
+          "quality": "320kbps",
+          "url": "https://aac.saavncdn.com/501/8893de265520fb6b166ea2e38a87aaa9_320.mp4"
+        }
+      ]
+    }
+  ]
+}

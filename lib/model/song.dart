@@ -1,0 +1,278 @@
+import 'dart:convert';
+
+class Artist {
+  final String id;
+  final String name;
+  final String? role;
+  final List<ImageInfo> images;
+  final String? url;
+
+  Artist({
+    required this.id,
+    required this.name,
+    this.role,
+    this.images = const [],
+    this.url,
+  });
+
+  factory Artist.fromJson(Map<String, dynamic> j) {
+    List<ImageInfo> parseImgs(dynamic raw) {
+      if (raw is List) {
+        return raw
+            .whereType<Map>()
+            .map((e) => ImageInfo.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+      return <ImageInfo>[];
+    }
+
+    return Artist(
+      id: j['id']?.toString() ?? '',
+      name: j['name']?.toString() ?? '',
+      role: j['role']?.toString(),
+      images: parseImgs(j['image'] ?? j['images']),
+      url: j['url']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'role': role,
+    'image': images.map((i) => i.toJson()).toList(),
+    'url': url,
+  };
+}
+
+class ImageInfo {
+  final String quality;
+  final String url;
+
+  ImageInfo({required this.quality, required this.url});
+
+  factory ImageInfo.fromJson(Map<String, dynamic> j) => ImageInfo(
+    quality: j['quality']?.toString() ?? '',
+    url: j['url']?.toString() ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {'quality': quality, 'url': url};
+}
+
+class DownloadUrl {
+  final String quality;
+  final String url;
+
+  DownloadUrl({required this.quality, required this.url});
+
+  factory DownloadUrl.fromJson(Map<String, dynamic> j) => DownloadUrl(
+    quality: j['quality']?.toString() ?? '',
+    url: j['url']?.toString() ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {'quality': quality, 'url': url};
+}
+
+class Song {
+  final String id;
+  final String name;
+  final String? url;
+  final String? localPath;
+  final String? language;
+  final int? duration;
+  final List<ImageInfo> images;
+  final List<DownloadUrl> downloadUrls;
+  final List<Artist> primaryArtistsList;
+  final List<Artist> allArtistsList;
+  final String? primaryArtists;
+  final String? singers;
+  final String? description;
+  final String? albumName;
+  final String? albumId;
+  final String? albumUrl;
+  final String? releaseYear;
+
+  Song({
+    required this.id,
+    required this.name,
+    this.url,
+    this.localPath,
+    this.language,
+    this.duration,
+    this.images = const [],
+    this.downloadUrls = const [],
+    this.primaryArtistsList = const [],
+    this.allArtistsList = const [],
+    this.primaryArtists,
+    this.singers,
+    this.description,
+    this.albumName,
+    this.albumId,
+    this.albumUrl,
+    this.releaseYear,
+  });
+
+  bool get isLocal => localPath != null && localPath!.isNotEmpty;
+
+  factory Song.local({
+    required String id,
+    required String name,
+    required String filePath,
+  }) {
+    return Song(
+      id: id,
+      name: name,
+      localPath: filePath,
+      primaryArtists: 'Downloaded Track',
+    );
+  }
+
+  static List<T> _parseList<T>(
+    dynamic raw,
+    T Function(Map<String, dynamic>) fromMap,
+  ) {
+    if (raw is! List) return <T>[];
+    final items = <T>[];
+    for (final item in raw) {
+      if (item is Map) {
+        items.add(fromMap(Map<String, dynamic>.from(item)));
+      } else if (item is String) {
+        try {
+          final m = jsonDecode(item);
+          if (m is Map<String, dynamic>) items.add(fromMap(m));
+        } catch (_) {}
+      }
+    }
+    return items;
+  }
+
+  static int? _extractDuration(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is int) return raw;
+    if (raw is double) return raw.toInt();
+    if (raw is String) return int.tryParse(raw);
+    if (raw is Map) {
+      for (final v in raw.values) {
+        if (v is int) return v;
+        if (v is String) {
+          final p = int.tryParse(v);
+          if (p != null) return p;
+        }
+      }
+    }
+    return null;
+  }
+
+  factory Song.fromJson(Map<String, dynamic> j) {
+    final album = j['album'];
+    final artistsRoot = j['artists'];
+
+    final primaryList = <Artist>[];
+    final allList = <Artist>[];
+
+    if (artistsRoot is Map) {
+      if (artistsRoot['primary'] is List) {
+        primaryList.addAll(
+          (artistsRoot['primary'] as List).whereType<Map>().map(
+            (e) => Artist.fromJson(Map<String, dynamic>.from(e)),
+          ),
+        );
+      }
+      if (artistsRoot['all'] is List) {
+        allList.addAll(
+          (artistsRoot['all'] as List).whereType<Map>().map(
+            (e) => Artist.fromJson(Map<String, dynamic>.from(e)),
+          ),
+        );
+      }
+    }
+
+    final primaryNames = primaryList
+        .map((a) => a.name)
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final singerNames = allList
+        .where((a) => (a.role ?? '').toLowerCase().contains('singer'))
+        .map((a) => a.name)
+        .toSet()
+        .toList();
+
+    final images = _parseList<ImageInfo>(
+      j['image'] ?? j['images'],
+      ImageInfo.fromJson,
+    );
+    final downloadUrls = _parseList<DownloadUrl>(
+      j['downloadUrl'] ?? j['downloadUrls'],
+      DownloadUrl.fromJson,
+    );
+
+    return Song(
+      id: j['id']?.toString() ?? '',
+      name: (j['name'] ?? j['title'])?.toString() ?? 'Unknown',
+      url: j['url']?.toString(),
+      localPath: j['localPath']?.toString(),
+      language: j['language']?.toString(),
+      duration: _extractDuration(j['duration'] ?? j['length'] ?? j['time']),
+      images: images,
+      downloadUrls: downloadUrls,
+      primaryArtistsList: primaryList,
+      allArtistsList: allList,
+      primaryArtists: primaryNames.isNotEmpty
+          ? primaryNames.join(', ')
+          : j['primaryArtists']?.toString(),
+      singers: singerNames.isNotEmpty
+          ? singerNames.join(', ')
+          : j['singers']?.toString(),
+      description: j['description']?.toString(),
+      albumName: album is Map
+          ? (album['name']?.toString() ?? album['title']?.toString())
+          : (album is String ? album : j['albumName']?.toString()),
+      albumId: album is Map
+          ? album['id']?.toString()
+          : j['albumId']?.toString(),
+      albumUrl: album is Map
+          ? album['url']?.toString()
+          : j['albumUrl']?.toString(),
+      releaseYear: j['year']?.toString() ?? j['releaseDate']?.toString(),
+    );
+  }
+
+  String? get bestImage {
+    if (images.isEmpty) return null;
+    final by500 = images.firstWhere(
+      (i) => i.quality.contains('500'),
+      orElse: () => images.last,
+    );
+    return by500.url.isNotEmpty ? by500.url : null;
+  }
+
+  String? get bestAudio {
+    if (downloadUrls.isEmpty) return null;
+    final by320 = downloadUrls.firstWhere(
+      (d) => d.quality.contains('320'),
+      orElse: () => downloadUrls.last,
+    );
+    return by320.url.isNotEmpty ? by320.url : null;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'url': url,
+    'localPath': localPath,
+    'language': language,
+    'duration': duration,
+    'image': images.map((i) => i.toJson()).toList(),
+    'downloadUrl': downloadUrls.map((d) => d.toJson()).toList(),
+    'primaryArtists': primaryArtists,
+    'singers': singers,
+    'description': description,
+    'albumName': albumName,
+    'albumId': albumId,
+    'albumUrl': albumUrl,
+    'releaseYear': releaseYear,
+  };
+
+  @override
+  String toString() =>
+      'Song(id: $id, name: $name, album: $albumName, artists: $primaryArtists)';
+}
