@@ -24,6 +24,9 @@ class FriendMusicApp extends StatelessWidget {
             sp.onTrendingLoaded = (songs) {
               library.syncDefaultTrendingOffline(songs);
             };
+            sp.onUserSearchStarted = () {
+              library.cancelTrendingSync();
+            };
             return sp;
           },
         ),

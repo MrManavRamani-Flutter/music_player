@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/audio_route_service.dart';
+import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
@@ -33,6 +34,11 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(context.read<SearchProvider>().syncFromApiInBackground());
+      Future<void>.delayed(const Duration(milliseconds: 600), () {
+        if (mounted) {
+          unawaited(PermissionService.instance.requestPostStartupPermissions());
+        }
+      });
     });
   }
 
@@ -51,6 +57,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    await PermissionService.instance.ensureDownloadPermission();
+    if (!mounted) return;
     final library = context.read<LibraryProvider>();
     final path = await library.downloadSongWithProgress(s);
     if (!mounted) return;
@@ -292,31 +300,46 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: ListView.builder(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                           itemCount:
-                              search.songs.length + (search.loadingMore ? 1 : 0),
+                              search.songs.length +
+                              ((search.loadingMore || search.hasMore) ? 1 : 0),
                           itemBuilder: (ctx, i) {
                             if (i >= search.songs.length) {
+                              if (search.loadingMore) {
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 16,
+                                  ),
+                                  child: Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        CircularProgressIndicator(
+                                          value: search.receiveFraction,
+                                        ),
+                                        if (search.receivePercentage != null) ...[
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Loading more... ${search.receivePercentage}%',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.white60,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }
                               return Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 16,
+                                  vertical: 12,
                                 ),
                                 child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircularProgressIndicator(
-                                        value: search.receiveFraction,
-                                      ),
-                                      if (search.receivePercentage != null) ...[
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          'Loading more... ${search.receivePercentage}%',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.white60,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
+                                  child: OutlinedButton.icon(
+                                    onPressed: search.loadMore,
+                                    icon: const Icon(Icons.expand_more_rounded),
+                                    label: const Text('Load more songs'),
                                   ),
                                 ),
                               );

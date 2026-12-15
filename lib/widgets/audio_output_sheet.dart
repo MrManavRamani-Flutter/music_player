@@ -2,8 +2,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/audio_route_service.dart';
+import '../core/permission_service.dart';
 
 Future<void> showAudioOutputSheet(BuildContext context) async {
+  await PermissionService.instance.ensureBluetoothPermission();
   await AudioRouteService.instance.refreshRouteInfo();
   if (!context.mounted) return;
 
