@@ -119,10 +119,9 @@ class SearchProvider extends ChangeNotifier {
   void clearSearch() {
     _debounce?.cancel();
     _cancelToken?.cancel();
-    query = '';
+    query = 'trending';
     _lastLoadedQuery = null;
     _matchedPlaylistId = null;
-    songs = [];
     loading = false;
     loadingMore = false;
     isBackgroundRefreshing = false;
@@ -131,6 +130,7 @@ class SearchProvider extends ChangeNotifier {
     error = null;
     _resetApiProgress();
     notifyListeners();
+    unawaited(_performSearch('trending'));
   }
 
   Future<void> _performSearch(

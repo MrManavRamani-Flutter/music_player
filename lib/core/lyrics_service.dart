@@ -43,6 +43,24 @@ class LyricsService {
     r'^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$',
   );
   static final RegExp _devanagariRegex = RegExp(r'[\u0900-\u097F]');
+  static final RegExp _romanHindiWordsRegex = RegExp(
+    r'\b(hai|hain|nahi|nahin|tum|main|mein|dil|pyaar|pyar|ishq|zindagi|mera|meri|mere|tera|teri|tere|kya|kyun|kyon|ko|ke|ki|se|hum|humko|aaj|raat|khwab|yaad|saath|sath|hona|chahu|chahe|jaane|mile|bina|sanam|jaan|rab|khuda|mohabbat|aankhein|naina)\b',
+    caseSensitive: false,
+  );
+
+  bool _isAlreadyRomanHindi(String rawLyrics, String? songLanguage) {
+    final matches = _romanHindiWordsRegex.allMatches(rawLyrics).length;
+    if (matches >= 2) return true;
+    final lang = songLanguage?.trim().toLowerCase() ?? '';
+    if (matches >= 1 &&
+        (lang.contains('hindi') ||
+            lang.contains('punjabi') ||
+            lang.contains('urdu') ||
+            lang.contains('hinglish'))) {
+      return true;
+    }
+    return false;
+  }
 
   /// Cleans song title by stripping "(From ...)" or "[Remix]" tags for better match rates.
   String _cleanTitle(String raw) {
@@ -187,8 +205,9 @@ class LyricsService {
   Future<String> convertLyricsLanguage(
     String cacheId,
     String rawLyrics,
-    LyricsLanguage target,
-  ) async {
+    LyricsLanguage target, {
+    String? songLanguage,
+  }) async {
     if (target == LyricsLanguage.original) return rawLyrics;
 
     final key = '${cacheId}_${target.name}';
@@ -218,8 +237,11 @@ class LyricsService {
     if (target == LyricsLanguage.hinglish) {
       if (hasDevanagari) {
         convertedBodies = bodies.map(transliterateDevanagariToHinglish).toList();
+      } else if (_isAlreadyRomanHindi(rawLyrics, songLanguage)) {
+        // Already clean Romanized Hindi/Hinglish — keep exact phrasing!
+        convertedBodies = bodies;
       } else {
-        // Translate English/other lyrics to Hindi, then transliterate to Hinglish
+        // Foreign/English lyrics -> translate to Hindi, then transliterate to Hinglish
         final hiBodies = await _translateBatch(bodies, 'hi');
         convertedBodies = hiBodies
             .map(transliterateDevanagariToHinglish)

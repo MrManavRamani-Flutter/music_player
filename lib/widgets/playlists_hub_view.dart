@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../data/category_catalog.dart';
+import '../providers/theme_provider.dart';
 
 class PlaylistsHubView extends StatefulWidget {
   final String activeQuery;
@@ -25,10 +27,12 @@ class _PlaylistsHubViewState extends State<PlaylistsHubView> {
     final activeLower = widget.activeQuery.trim().toLowerCase();
     final size = MediaQuery.sizeOf(context);
     final isLandscape = size.width > size.height;
+    final navCollapsed = context.watch<ThemeProvider>().navCollapsed;
     final cols = size.width >= 900 ? 4 : (isLandscape ? 3 : 2);
+    final bottomPad = isLandscape ? 82.0 : (navCollapsed ? 92.0 : 168.0);
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, isLandscape ? 88 : 168),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad),
       children: [
         // Filter playlists without horizontal scrolling
         TextField(

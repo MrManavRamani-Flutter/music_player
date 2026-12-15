@@ -81,6 +81,15 @@ class ThemeProvider extends ChangeNotifier {
   bool smoothFadeIn = true;
   double earSafeMaxVolume = 0.70;
 
+  // Live UI nav collapse state so child tabs adapt bottom scroll padding cleanly
+  bool navCollapsed = false;
+
+  void setNavCollapsed(bool collapsed) {
+    if (navCollapsed == collapsed) return;
+    navCollapsed = collapsed;
+    notifyListeners();
+  }
+
   bool _initialized = false;
 
   Future<void> init() async {

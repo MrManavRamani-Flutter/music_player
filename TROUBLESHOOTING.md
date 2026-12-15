@@ -128,6 +128,15 @@ This document records every technical issue encountered in this repository along
 - **Root Cause**: Cancelling `Dio.download` deleted the partially downloaded `.mp3` file on `CancelToken.isCancel`, forcing `Resume` to re-download the entire track from byte `0` and wasting mobile data.
 - **Solution**: Implemented `.mp3.part` + `.part.meta` streaming with HTTP `Range: bytes=<offset>-` (`206 Partial Content`) in `DownloadService._downloadWithResume`. Stopping keeps partial bytes intact; resuming prioritizes `.part` tracks and continues from their exact saved byte percentage.
 
+### Issue E: Full Audit Fixes (Playback, Lyrics, Sync, Storage & UI Stability)
+- **Shuffle Desync on New Queue (`PlayerProvider.setQueue`)**: Calling `setQueue` reset `isShuffling = false` in Dart without disabling shuffle on `just_audio`, leaving playback shuffled. **Fix**: Explicitly call `await _player.setShuffleModeEnabled(false)`.
+- **Ear Care Gain Override on Audio Ducking & Skips (`PlayerProvider`)**: Ending `AudioInterruptionType.duck` reset volume to `1.0` instead of `_targetPlaybackGain` (`0.78`), and `next()` / `previous()` bypassed `_playWithSoftFade()`. **Fix**: Restored `_targetPlaybackGain` after ducking and routed `next()`/`previous()` through `_playWithSoftFade()`.
+- **Hinglish Lyrics Re-Translation Delay & Word Mangle (`LyricsService`)**: Romanized Hindi lyrics from LRCLIB lacked Devanagari, causing `Hinglish` mode to round-trip through Google Translate (`Hindi` → `Hinglish`). **Fix**: Added `_isAlreadyRomanHindi` marker/language detection to preserve native Hinglish lyrics instantaneously.
+- **Imprecise Lyric Auto-Scroll Drift (`PlayerScreen` & `SyncedLyricsSheet`)**: Hardcoded `64px` / linear-fraction scroll offsets drifted on multi-line wrapped lyrics. **Fix**: Switched both readers to `GlobalKey` + `Scrollable.ensureVisible(alignment: 0.36)`.
+- **Legacy Offline Mismatch & Repeated Lyrics Retries (`DownloadService`)**: Generic legacy filenames like `Trending.mp3` matched unrelated songs during backfill and missing-lyrics tracks retried sequentially every launch. **Fix**: Added `_genericTrackNames` exclusion, session `_attemptedAssetRepairKeys` dedup, and 2-way batched backfill.
+- **Android Hardware Volume Sync (`MainActivity.java`)**: Physical volume key presses didn't live-update the Flutter slider on Android. **Fix**: Added a `Settings.System.CONTENT_URI` `ContentObserver` emitting `onVolumeChanged` + Ear Care headphone clamping.
+- **SongTile Dynamic Type Overflow, Blank Search Clear & Unbounded Storage**: Fixed `SizedBox(height: 76)` overflow via `ConstrainedBox(minHeight: 74)`, made `SearchProvider.clearSearch()` reload Trending feed, pruned `_songsById` persistence to active favorites/recent/offline tracks, and synced dynamic bottom padding via `ThemeProvider.navCollapsed`.
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced
@@ -144,7 +153,11 @@ This document records every technical issue encountered in this repository along
 - Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
 - Auto-fetched time-synced LRC karaoke lyrics (`LyricsService` via `LRCLIB` + `translator`) with instant **Original / Hinglish / Hindi / English** language switching and tap-to-seek (`SyncedLyricsSheet`).
 - **Ear Care & Soft Sound Mode**: Soft gain profile (`0.78`), 840ms smooth fade-in on play/resume, automatic Bluetooth/wired headphone safe volume cap (`45%–100%` in Settings), and Android hardware EQ high-frequency softening (`>= 3.5 kHz` at `-4 dB`).
-- **Responsive Landscape UI & Auto-Hide Side Nav Pill**: 2-pane split layouts in `HomeScreen`, `DownloadsBody`, and `PlayerScreen` for rotated/landscape screens, compact bottom dock row, automatic scroll-triggered collapse of the Bottom Nav into a tappable right-edge Side Floating Pill, `SmartMarqueeText` (no short-title looping), and `DownloadService.repairMissingOfflineAssets` thumbnail/metadata backfill.
+- **Responsive Landscape UI & Auto-Hide Side Nav Pill**: 3-column full-height rotated layout (`Left Header Rail | Middle Content | Right Nav Rail`) in `HomeScreen`, 2-column Lyrics & Player Studios in `PlayerScreen`, automatic scroll-triggered collapse of Nav into a tappable right-edge Side Floating Pill, dynamic tab bottom padding via `ThemeProvider.navCollapsed`, `SmartMarqueeText`, and batched `DownloadService.repairMissingOfflineAssets` thumbnail/metadata backfill.
+- **Smart Sleep Timer & Playback Speed (`SleepSpeedSheet`)**: Countdown timers (`10m`–`60m` or `End of Track`) with 3-second fade-out before pausing + `0.75x`–`1.5x` speed control.
+- **Drag-and-Drop Queue Reordering & Long-Press Song Actions**: `ReorderableListView` queue sheet (`PlayerProvider.moveQueueItem`), `Play Next` (`enqueueNext`), and `SongActionsSheet`.
+- **Recently Played History & Listening Insights**: Persisted 25-track `recentlyPlayed` FIFO + `totalPlaysCount` / `totalMinutesListened` strip inside `FavoritesBody`.
+- **Theme-Matched 1-Second SnackBars (`showAppSnackBar`)**: Auto-dismiss notifications clearing queued toasts immediately.
 - Post-startup & just-in-time `PermissionService`.
 - Local CLI (`scripts/release_cli.sh`) & GitHub Actions workflow (`.github/workflows/release.yml`).
 
@@ -159,4 +172,7 @@ This document records every technical issue encountered in this repository along
   - Pre-`runApp()` async awaits in `main()` → Non-blocking initialization inside `SplashScreen`.
   - Temporary/single-file download checks → Permanent `offline_catalog_v1.json` with ID & name deduplication.
   - Legacy commented-out duplicate code blocks in `song.dart`, `api_service.dart`, `home_screen.dart`, and `player_screen.dart` removed.
-  - Endless 50-item horizontal `CategoryChips` strip (`lib/widgets/category_chips.dart`) removed and replaced with a compact Vibe Bar + 2-column `PlaylistsHubView` grid (`lib/widgets/playlists_hub_view.dart`) to eliminate horizontal scrolling.
+  - Endless 50-item horizontal `CategoryChips` strip (`lib/widgets/category_chips.dart`) removed and replaced with a compact Vibe Bar + `PlaylistsHubView` grid (`lib/widgets/playlists_hub_view.dart`) to eliminate horizontal scrolling.
+  - Fixed pixel/fraction lyric auto-scroll estimators removed in favor of exact `GlobalKey` + `Scrollable.ensureVisible` centering (prevents long-line drift on wrapped lines).
+  - Unbounded `SharedPreferences` serialization of 1-play songs removed and replaced with pruned persistence (favorites + 2+ plays + recent 25 + offline catalog) so startup stays fast.
+  - Blank-screen clear on search removed; `clearSearch()` reloads the default Trending feed automatically.

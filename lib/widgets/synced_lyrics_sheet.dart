@@ -31,6 +31,7 @@ class _SyncedLyricsSheetBody extends StatefulWidget {
 
 class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
   final ScrollController _scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> _lineKeys = {};
 
   LyricsLanguage _language = LyricsLanguage.hinglish;
   String? _rawLyrics;
@@ -38,6 +39,9 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
   bool _loading = true;
   bool _translating = false;
   int _lastAutoScrolledIdx = -1;
+
+  GlobalKey _keyForLine(int idx) =>
+      _lineKeys.putIfAbsent(idx, GlobalKey.new);
 
   @override
   void initState() {
@@ -89,9 +93,12 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
       cacheId,
       raw,
       lang,
+      songLanguage: widget.song.language,
     );
 
     if (!mounted) return;
+    _lineKeys.clear();
+    _lastAutoScrolledIdx = -1;
     setState(() {
       _displayLyrics = converted;
       _loading = false;
@@ -99,21 +106,18 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
     });
   }
 
-  void _maybeAutoScroll(int activeIdx, int total) {
-    if (activeIdx < 0 ||
-        activeIdx == _lastAutoScrolledIdx ||
-        !_scrollCtrl.hasClients ||
-        total <= 1) {
-      return;
-    }
+  void _maybeAutoScroll(int activeIdx) {
+    if (activeIdx < 0 || activeIdx == _lastAutoScrolledIdx) return;
     _lastAutoScrolledIdx = activeIdx;
-    final maxExtent = _scrollCtrl.position.maxScrollExtent;
-    final target = ((activeIdx / total) * maxExtent).clamp(0.0, maxExtent);
-    _scrollCtrl.animateTo(
-      target,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-    );
+    final ctx = _lineKeys[activeIdx]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
@@ -262,7 +266,7 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                             : -1;
                         if (activeIdx >= 0) {
                           WidgetsBinding.instance.addPostFrameCallback(
-                            (_) => _maybeAutoScroll(activeIdx, lines.length),
+                            (_) => _maybeAutoScroll(activeIdx),
                           );
                         }
 
@@ -275,6 +279,7 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                             final isActive = i == activeIdx;
 
                             return GestureDetector(
+                              key: _keyForLine(i),
                               onTap: (line.timestamp != null && isCurrentSong)
                                   ? () => player.seek(line.timestamp!)
                                   : null,

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:music_player/core/lyrics_service.dart';
 import 'package:music_player/model/song.dart';
 import 'package:music_player/widgets/song_tile.dart';
 
@@ -38,21 +39,43 @@ void main() {
     expect(song.isLocal, isFalse);
   });
 
-  testWidgets('SongTile displays song title and artist', (tester) async {
+  test('LyricsService parses LRC timestamps and preserves Roman Hinglish', () async {
+    const rawLrc = '[00:12.50] Tere jaisi hoor na koi\n[00:16.00] Tum mile gul khile';
+    final lines = LyricsService.instance.parseLines(rawLrc);
+    expect(lines.length, 2);
+    expect(lines.first.timestamp, const Duration(seconds: 12, milliseconds: 500));
+    expect(lines.first.text, 'Tere jaisi hoor na koi');
+
+    final hinglish = await LyricsService.instance.convertLyricsLanguage(
+      'test_roman',
+      rawLrc,
+      LyricsLanguage.hinglish,
+      songLanguage: 'hindi',
+    );
+    expect(hinglish, contains('Tere jaisi hoor na koi'));
+    expect(hinglish, contains('[00:12.50]'));
+  });
+
+  testWidgets('SongTile displays metadata without overflow at large text scale', (
+    tester,
+  ) async {
     final song = Song(
       id: '1',
-      name: 'Test Track',
+      name: 'Test Track With A Very Long Song Title',
       singers: 'Test Artist',
       duration: 185,
     );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: SongTile(song: song)),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+          child: Scaffold(body: SongTile(song: song)),
+        ),
       ),
     );
 
-    expect(find.text('Test Track'), findsOneWidget);
+    expect(find.text('Test Track With A Very Long Song Title'), findsOneWidget);
     expect(find.text('Test Artist • 3:05'), findsOneWidget);
   });
 }

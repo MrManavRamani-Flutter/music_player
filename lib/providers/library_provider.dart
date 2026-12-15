@@ -26,15 +26,20 @@ class LibraryProvider extends ChangeNotifier {
   static const String _countsKey = 'song_play_counts_v1';
   static const String _songsKey = 'song_library_store_v1';
   static const String _manualFavsKey = 'song_manual_favorites_v1';
+  static const String _recentIdsKey = 'song_recent_ids_v1';
+  static const String _totalSecsKey = 'song_total_listened_secs_v1';
   static const String _autoTrendingPrefKey = 'auto_sync_trending_enabled_v1';
   static const String _auto3PlayPrefKey = 'auto_download_3play_enabled_v1';
 
   static const int autoDownloadThreshold = 3;
   static const int defaultTrendingDownloadCount = 25;
+  static const int maxRecentlyPlayed = 25;
 
   final Map<String, int> _playCounts = {};
   final Map<String, Song> _songsById = {};
   final Set<String> _manualFavorites = {};
+  final List<String> _recentIds = [];
+  int _totalListenedSeconds = 0;
 
   List<Song> _downloadedCatalog = [];
   final Map<String, Song> _offlineById = {};
@@ -68,6 +73,17 @@ class LibraryProvider extends ChangeNotifier {
 
   bool get initialized => _initialized;
   List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
+
+  List<Song> get recentlyPlayed => _recentIds
+      .map((id) => _songsById[id])
+      .whereType<Song>()
+      .map(resolveOffline)
+      .toList();
+
+  int get totalPlaysCount =>
+      _playCounts.values.fold<int>(0, (sum, c) => sum + c);
+
+  int get totalMinutesListened => (_totalListenedSeconds / 60).round();
 
   /// Separate list of all currently downloading + queued songs for UI display.
   List<ActiveDownloadItem> get activeDownloads {
@@ -139,6 +155,14 @@ class LibraryProvider extends ChangeNotifier {
     if (favsRaw != null) {
       _manualFavorites.addAll(favsRaw);
     }
+
+    final recentRaw = sp.getStringList(_recentIdsKey);
+    if (recentRaw != null) {
+      _recentIds
+        ..clear()
+        ..addAll(recentRaw.take(maxRecentlyPlayed));
+    }
+    _totalListenedSeconds = sp.getInt(_totalSecsKey) ?? 0;
 
     await refreshDownloadedIndex();
     _initialized = true;
@@ -448,6 +472,7 @@ class LibraryProvider extends ChangeNotifier {
         _manualFavorites.remove(id);
         _playCounts.remove(id);
         _songsById.remove(id);
+        _recentIds.remove(id);
       }
 
       await refreshDownloadedIndex();
@@ -622,6 +647,15 @@ class LibraryProvider extends ChangeNotifier {
     _songsById[song.id] = resolveOffline(song);
     final newCount = (_playCounts[song.id] ?? 0) + 1;
     _playCounts[song.id] = newCount;
+    _recentIds.remove(song.id);
+    _recentIds.insert(0, song.id);
+    if (_recentIds.length > maxRecentlyPlayed) {
+      _recentIds.removeRange(maxRecentlyPlayed, _recentIds.length);
+    }
+    _totalListenedSeconds += (song.duration != null && song.duration! > 0)
+        ? song.duration!
+        : 210;
+
     notifyListeners();
     unawaited(_persist());
 
@@ -679,8 +713,21 @@ class LibraryProvider extends ChangeNotifier {
       final sp = await SharedPreferences.getInstance();
       await sp.setString(_countsKey, jsonEncode(_playCounts));
       await sp.setStringList(_manualFavsKey, _manualFavorites.toList());
-      final encodedSongs = _songsById.map((k, v) => MapEntry(k, v.toJson()));
-      await sp.setString(_songsKey, jsonEncode(encodedSongs));
+      await sp.setStringList(_recentIdsKey, _recentIds);
+      await sp.setInt(_totalSecsKey, _totalListenedSeconds);
+
+      // Keep only meaningful songs in persistent store (2+ plays, starred, recent 25, or offline)
+      final recentSet = _recentIds.toSet();
+      final pruned = <String, dynamic>{};
+      _songsById.forEach((k, v) {
+        if ((_playCounts[k] ?? 0) >= 2 ||
+            _manualFavorites.contains(k) ||
+            recentSet.contains(k) ||
+            _offlineById.containsKey(k)) {
+          pruned[k] = v.toJson();
+        }
+      });
+      await sp.setString(_songsKey, jsonEncode(pruned));
     } catch (e) {
       debugPrint('Failed to persist library stats: $e');
     }

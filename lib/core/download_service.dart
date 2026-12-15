@@ -240,6 +240,19 @@ class DownloadService {
     return null;
   }
 
+  static const Set<String> _genericTrackNames = {
+    'trending',
+    'unknown',
+    'top',
+    'song',
+    'songs',
+    'audio',
+    'music',
+    'track',
+  };
+
+  static final Set<String> _attemptedAssetRepairKeys = {};
+
   static bool _needsThumbnail(Song s) =>
       s.localImagePath == null ||
       s.localImagePath!.isEmpty ||
@@ -252,122 +265,147 @@ class DownloadService {
       s.id.startsWith('/') ||
       s.id.toLowerCase().endsWith('.mp3');
 
+  static Future<MapEntry<bool, Song>> _repairSingleSongAsset(Song s) async {
+    bool songUpdated = false;
+    Song source = s;
+
+    if (source.images.isEmpty || _isLegacyMetadata(source)) {
+      try {
+        if (source.id.isNotEmpty &&
+            !source.id.contains('/') &&
+            !source.id.toLowerCase().endsWith('.mp3')) {
+          final byId = await ApiService.instance.getSongById(source.id);
+          final rawData = byId.value?['data'];
+          Map<String, dynamic>? map;
+          if (rawData is List && rawData.isNotEmpty && rawData.first is Map) {
+            map = Map<String, dynamic>.from(rawData.first as Map);
+          } else if (rawData is Map) {
+            map = Map<String, dynamic>.from(rawData);
+          }
+          if (map != null) {
+            final fetched = Song.fromJson(map);
+            source = source.copyWith(
+              id: fetched.id.isNotEmpty ? fetched.id : source.id,
+              images: fetched.images.isNotEmpty ? fetched.images : source.images,
+              primaryArtists: fetched.primaryArtists ?? source.primaryArtists,
+              singers: fetched.singers ?? source.singers,
+              albumName: fetched.albumName ?? source.albumName,
+              duration: fetched.duration ?? source.duration,
+              language: fetched.language ?? source.language,
+              releaseYear: fetched.releaseYear ?? source.releaseYear,
+              hasLyrics: source.hasLyrics || fetched.hasLyrics,
+            );
+            songUpdated = true;
+          }
+        }
+
+        if (source.images.isEmpty) {
+          final cleanQuery = source.name
+              .replaceAll('_', ' ')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
+          final lowerClean = cleanQuery.toLowerCase();
+          if (cleanQuery.length >= 3 && !_genericTrackNames.contains(lowerClean)) {
+            final searchRes = await ApiService.instance.searchSongs(
+              cleanQuery,
+              page: 1,
+              limit: 3,
+            );
+            final rawData = searchRes.value?['data'];
+            final list = rawData is Map
+                ? (rawData['results'] as List? ?? const [])
+                : (rawData is List ? rawData : const []);
+            if (list.isNotEmpty && list.first is Map) {
+              final fetched = Song.fromJson(
+                Map<String, dynamic>.from(list.first as Map),
+              );
+              source = source.copyWith(
+                id: (source.id.contains('/') || source.id.isEmpty) &&
+                        fetched.id.isNotEmpty
+                    ? fetched.id
+                    : source.id,
+                images: fetched.images.isNotEmpty
+                    ? fetched.images
+                    : source.images,
+                primaryArtists:
+                    (source.primaryArtists == 'Downloaded Track' ||
+                            source.primaryArtists == null)
+                        ? fetched.primaryArtists
+                        : source.primaryArtists,
+                singers: source.singers ?? fetched.singers,
+                albumName: source.albumName ?? fetched.albumName,
+                duration: source.duration ?? fetched.duration,
+                language: source.language ?? fetched.language,
+                releaseYear: source.releaseYear ?? fetched.releaseYear,
+                hasLyrics: source.hasLyrics || fetched.hasLyrics,
+              );
+              songUpdated = true;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (_needsThumbnail(source)) {
+      final key = (source.id.isNotEmpty && !source.id.contains('/'))
+          ? source.id
+          : source.name;
+      final thumbPath = await downloadThumbnail(
+        source.bestImage,
+        key,
+        fallbackImages: source.images,
+      );
+      if (thumbPath != null && thumbPath.isNotEmpty) {
+        source = source.copyWith(localImagePath: thumbPath);
+        songUpdated = true;
+      }
+    }
+
+    final repairKey = source.id.isNotEmpty ? source.id : source.name;
+    if ((source.lyrics == null || source.lyrics!.isEmpty) &&
+        !_genericTrackNames.contains(source.name.trim().toLowerCase()) &&
+        !_attemptedAssetRepairKeys.contains(repairKey)) {
+      _attemptedAssetRepairKeys.add(repairKey);
+      final lyr = await LyricsService.instance.resolveLyricsForSong(source);
+      if (lyr != null && lyr.isNotEmpty) {
+        source = source.copyWith(lyrics: lyr, hasLyrics: true);
+        songUpdated = true;
+      }
+    }
+
+    return MapEntry(songUpdated, source);
+  }
+
   /// Backfills missing cover thumbnails (`thumbs/*.jpg`) and recovers metadata/lyrics
-  /// for already-downloaded or legacy `.mp3` files so every offline track shows artwork.
+  /// in bounded parallel batches so offline tracks stay complete without hammering APIs.
   static Future<List<Song>?> repairMissingOfflineAssets(
     List<Song> currentCatalog,
   ) async {
     bool anyUpdated = false;
     final updated = List<Song>.from(currentCatalog);
+    final candidateIndices = <int>[];
 
     for (var i = 0; i < updated.length; i++) {
-      var s = updated[i];
-      if (!_needsThumbnail(s) && !_isLegacyMetadata(s)) continue;
-
-      Song source = s;
-
-      // Recover real metadata + image URLs when missing (e.g. legacy `.mp3` files)
-      if (source.images.isEmpty || _isLegacyMetadata(source)) {
-        try {
-          if (source.id.isNotEmpty &&
-              !source.id.contains('/') &&
-              !source.id.toLowerCase().endsWith('.mp3')) {
-            final byId = await ApiService.instance.getSongById(source.id);
-            final rawData = byId.value?['data'];
-            Map<String, dynamic>? map;
-            if (rawData is List && rawData.isNotEmpty && rawData.first is Map) {
-              map = Map<String, dynamic>.from(rawData.first as Map);
-            } else if (rawData is Map) {
-              map = Map<String, dynamic>.from(rawData);
-            }
-            if (map != null) {
-              final fetched = Song.fromJson(map);
-              source = source.copyWith(
-                id: fetched.id.isNotEmpty ? fetched.id : source.id,
-                images: fetched.images.isNotEmpty ? fetched.images : source.images,
-                primaryArtists: fetched.primaryArtists ?? source.primaryArtists,
-                singers: fetched.singers ?? source.singers,
-                albumName: fetched.albumName ?? source.albumName,
-                duration: fetched.duration ?? source.duration,
-                language: fetched.language ?? source.language,
-                releaseYear: fetched.releaseYear ?? source.releaseYear,
-                hasLyrics: source.hasLyrics || fetched.hasLyrics,
-              );
-              anyUpdated = true;
-            }
-          }
-
-          if (source.images.isEmpty) {
-            final cleanQuery = source.name
-                .replaceAll('_', ' ')
-                .replaceAll(RegExp(r'\s+'), ' ')
-                .trim();
-            if (cleanQuery.length >= 2 &&
-                cleanQuery.toLowerCase() != 'unknown') {
-              final searchRes = await ApiService.instance.searchSongs(
-                cleanQuery,
-                page: 1,
-                limit: 3,
-              );
-              final rawData = searchRes.value?['data'];
-              final list = rawData is Map
-                  ? (rawData['results'] as List? ?? const [])
-                  : (rawData is List ? rawData : const []);
-              if (list.isNotEmpty && list.first is Map) {
-                final fetched = Song.fromJson(
-                  Map<String, dynamic>.from(list.first as Map),
-                );
-                source = source.copyWith(
-                  id: (source.id.contains('/') || source.id.isEmpty) &&
-                          fetched.id.isNotEmpty
-                      ? fetched.id
-                      : source.id,
-                  images: fetched.images.isNotEmpty
-                      ? fetched.images
-                      : source.images,
-                  primaryArtists:
-                      (source.primaryArtists == 'Downloaded Track' ||
-                              source.primaryArtists == null)
-                          ? fetched.primaryArtists
-                          : source.primaryArtists,
-                  singers: source.singers ?? fetched.singers,
-                  albumName: source.albumName ?? fetched.albumName,
-                  duration: source.duration ?? fetched.duration,
-                  language: source.language ?? fetched.language,
-                  releaseYear: source.releaseYear ?? fetched.releaseYear,
-                  hasLyrics: source.hasLyrics || fetched.hasLyrics,
-                );
-                anyUpdated = true;
-              }
-            }
-          }
-        } catch (_) {}
+      final s = updated[i];
+      if (_needsThumbnail(s) || _isLegacyMetadata(s)) {
+        candidateIndices.add(i);
       }
+    }
 
-      if (_needsThumbnail(source)) {
-        final key = (source.id.isNotEmpty && !source.id.contains('/'))
-            ? source.id
-            : source.name;
-        final thumbPath = await downloadThumbnail(
-          source.bestImage,
-          key,
-          fallbackImages: source.images,
-        );
-        if (thumbPath != null && thumbPath.isNotEmpty) {
-          source = source.copyWith(localImagePath: thumbPath);
+    for (var start = 0; start < candidateIndices.length; start += 2) {
+      final batch = candidateIndices.sublist(
+        start,
+        (start + 2).clamp(0, candidateIndices.length),
+      );
+      final results = await Future.wait(
+        batch.map((idx) => _repairSingleSongAsset(updated[idx])),
+      );
+      for (var j = 0; j < batch.length; j++) {
+        if (results[j].key) {
+          updated[batch[j]] = results[j].value;
           anyUpdated = true;
         }
       }
-
-      if (source.lyrics == null || source.lyrics!.isEmpty) {
-        final lyr = await LyricsService.instance.resolveLyricsForSong(source);
-        if (lyr != null && lyr.isNotEmpty) {
-          source = source.copyWith(lyrics: lyr, hasLyrics: true);
-          anyUpdated = true;
-        }
-      }
-
-      updated[i] = source;
     }
 
     if (anyUpdated) {

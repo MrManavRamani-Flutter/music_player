@@ -27,6 +27,13 @@ class PlayerProvider extends ChangeNotifier {
   bool loading = false;
   bool isShuffling = false;
   LoopMode loopMode = LoopMode.off;
+  double playbackSpeed = 1.0;
+
+  // Smart Sleep Timer state
+  Timer? _sleepTimer;
+  DateTime? _sleepEndsAt;
+  bool stopAfterCurrentTrack = false;
+  bool _sleepFadingOut = false;
 
   // Call interruption & manual pause tracking
   bool _userPausedManually = false;
@@ -44,6 +51,14 @@ class PlayerProvider extends ChangeNotifier {
   List<Song> get queue => List.unmodifiable(_queue);
 
   int get queueIndex => _index;
+
+  bool get hasSleepTimer => _sleepEndsAt != null || stopAfterCurrentTrack;
+
+  Duration? get sleepRemaining {
+    if (_sleepEndsAt == null) return null;
+    final rem = _sleepEndsAt!.difference(DateTime.now());
+    return rem.isNegative ? Duration.zero : rem;
+  }
 
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<int?>? _currentIndexSub;
@@ -103,6 +118,64 @@ class PlayerProvider extends ChangeNotifier {
     });
   }
 
+  Future<void> _fadeOutAndPause() async {
+    _fadeTimer?.cancel();
+    final startVol = _targetPlaybackGain;
+    const steps = 8;
+    for (var s = steps - 1; s >= 0; s--) {
+      if (!_player.playing) break;
+      await _player.setVolume((startVol * (s / steps)).clamp(0.0, 1.0));
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+    }
+    _userPausedManually = true;
+    await _player.pause();
+    await _player.setVolume(_targetPlaybackGain);
+    notifyListeners();
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final clamped = speed.clamp(0.5, 2.0);
+    playbackSpeed = clamped;
+    try {
+      await _player.setSpeed(clamped);
+    } catch (e) {
+      debugPrint('setSpeed error: $e');
+    }
+    notifyListeners();
+  }
+
+  void setSleepTimer(Duration? duration, {bool afterCurrent = false}) {
+    _sleepTimer?.cancel();
+    _sleepEndsAt = null;
+    stopAfterCurrentTrack = afterCurrent;
+    _sleepFadingOut = false;
+
+    if (duration != null && duration > Duration.zero) {
+      _sleepEndsAt = DateTime.now().add(duration);
+      _sleepTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        final rem = sleepRemaining;
+        if (rem == null) return;
+        if (rem <= const Duration(seconds: 3) && !_sleepFadingOut) {
+          _sleepFadingOut = true;
+          _sleepTimer?.cancel();
+          _sleepEndsAt = null;
+          unawaited(_fadeOutAndPause());
+          return;
+        }
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepEndsAt = null;
+    stopAfterCurrentTrack = false;
+    _sleepFadingOut = false;
+    notifyListeners();
+  }
+
   PlayerProvider({LibraryProvider? library}) {
     _library = library;
     unawaited(AudioRouteService.instance.init());
@@ -111,6 +184,12 @@ class PlayerProvider extends ChangeNotifier {
     _currentIndexSub = _player.currentIndexStream.listen((idx) {
       if (idx == null || idx < 0 || idx >= _queue.length) return;
       if (_index != idx) {
+        if (stopAfterCurrentTrack) {
+          stopAfterCurrentTrack = false;
+          unawaited(_player.pause());
+          notifyListeners();
+          return;
+        }
         _index = idx;
         _onActiveTrackChanged();
         notifyListeners();
@@ -118,13 +197,20 @@ class PlayerProvider extends ChangeNotifier {
     });
 
     _playerStateSub = _player.playerStateStream.listen((state) async {
-      if (state.processingState == ProcessingState.completed &&
-          loopMode == LoopMode.off &&
-          _index >= _queue.length - 1) {
-        await _ensureQueueHasNext();
-        if (_index < _queue.length - 1 && _player.hasNext) {
-          await _player.seekToNext();
-          await _playWithSoftFade();
+      if (state.processingState == ProcessingState.completed) {
+        if (stopAfterCurrentTrack) {
+          stopAfterCurrentTrack = false;
+          _userPausedManually = true;
+          await _player.pause();
+          notifyListeners();
+          return;
+        }
+        if (loopMode == LoopMode.off && _index >= _queue.length - 1) {
+          await _ensureQueueHasNext();
+          if (_index < _queue.length - 1 && _player.hasNext) {
+            await _player.seekToNext();
+            await _playWithSoftFade();
+          }
         }
       }
       notifyListeners();
@@ -159,11 +245,11 @@ class PlayerProvider extends ChangeNotifier {
               event.type == AudioInterruptionType.unknown) {
             await _handleCallOrInterruptionStart();
           } else if (event.type == AudioInterruptionType.duck) {
-            await _player.setVolume(0.25);
+            await _player.setVolume((_targetPlaybackGain * 0.32).clamp(0.1, 0.35));
           }
         } else {
           if (event.type == AudioInterruptionType.duck) {
-            await _player.setVolume(1.0);
+            await _player.setVolume(_targetPlaybackGain);
           } else if (event.type == AudioInterruptionType.pause ||
               event.type == AudioInterruptionType.unknown) {
             await _handleCallOrInterruptionEnd();
@@ -361,7 +447,11 @@ class PlayerProvider extends ChangeNotifier {
     try {
       final session = await AudioSession.instance;
       await session.setActive(true);
+      await _player.setShuffleModeEnabled(false);
       await _player.setAudioSources(sources, initialIndex: _index);
+      if (playbackSpeed != 1.0) {
+        await _player.setSpeed(playbackSpeed);
+      }
       await _reapplyOutputRouteIfSpeaker();
       if (play) {
         await _playWithSoftFade();
@@ -434,6 +524,50 @@ class PlayerProvider extends ChangeNotifier {
     await playAtIndex(insertAt);
   }
 
+  Future<void> enqueueNext(Song s) async {
+    final resolved = _library?.resolveOffline(s) ?? s;
+    final src = _toAudioSource(resolved);
+    if (src == null) return;
+    if (_queue.isEmpty) {
+      await setQueue([resolved], startIndex: 0, play: true);
+      return;
+    }
+    final existingIdx = _queue.indexWhere((x) => x.id == resolved.id);
+    if (existingIdx != -1 && existingIdx != _index) {
+      final insertAt = _index >= 0
+          ? (existingIdx < _index ? _index : _index + 1)
+          : 0;
+      await moveQueueItem(existingIdx, insertAt);
+      return;
+    }
+    final insertAt = (_index >= 0) ? _index + 1 : 0;
+    _queue.insert(insertAt, resolved);
+    await _player.insertAudioSource(insertAt, src);
+    notifyListeners();
+  }
+
+  /// Moves a queue item from [oldIndex] to final index [newIndex] (`0..length-1`,
+  /// matching Flutter 3.50 `ReorderableListView.onReorderItem` semantics).
+  Future<void> moveQueueItem(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _queue.length) return;
+    final targetIndex = newIndex.clamp(0, _queue.length - 1);
+    if (oldIndex == targetIndex) return;
+
+    final moved = _queue.removeAt(oldIndex);
+    _queue.insert(targetIndex, moved);
+
+    if (_index == oldIndex) {
+      _index = targetIndex;
+    } else if (oldIndex < _index && targetIndex >= _index) {
+      _index--;
+    } else if (oldIndex > _index && targetIndex <= _index) {
+      _index++;
+    }
+
+    await _player.moveAudioSource(oldIndex, targetIndex);
+    notifyListeners();
+  }
+
   Future<void> playAtIndex(int idx) async {
     if (idx < 0 || idx >= _queue.length) return;
 
@@ -473,10 +607,10 @@ class PlayerProvider extends ChangeNotifier {
     try {
       if (_player.position.inSeconds > 3 || !_player.hasPrevious) {
         await _player.seek(Duration.zero);
-        await _player.play();
+        await _playWithSoftFade();
       } else {
         await _player.seekToPrevious();
-        await _player.play();
+        await _playWithSoftFade();
       }
     } catch (e, st) {
       debugPrint('previous() failed: $e\n$st');
@@ -491,7 +625,7 @@ class PlayerProvider extends ChangeNotifier {
     try {
       if (_player.hasNext) {
         await _player.seekToNext();
-        await _player.play();
+        await _playWithSoftFade();
         return;
       }
 
@@ -499,7 +633,7 @@ class PlayerProvider extends ChangeNotifier {
 
       if (_player.hasNext) {
         await _player.seekToNext();
-        await _player.play();
+        await _playWithSoftFade();
         return;
       }
 
@@ -666,6 +800,7 @@ class PlayerProvider extends ChangeNotifier {
   @override
   void dispose() {
     _fadeTimer?.cancel();
+    _sleepTimer?.cancel();
     _playerStateSub?.cancel();
     _currentIndexSub?.cancel();
     _androidSessionSub?.cancel();

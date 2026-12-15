@@ -122,7 +122,7 @@ class _SplashScreenState extends State<SplashScreen>
       await context
           .read<LibraryProvider>()
           .init()
-          .timeout(const Duration(seconds: 2));
+          .timeout(const Duration(seconds: 4));
     } catch (e) {
       debugPrint('LibraryProvider init error: $e');
     }

@@ -1,10 +1,14 @@
 package com.example.music_player;
 
 import android.content.Context;
+import android.database.ContentObserver;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.audiofx.Equalizer;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import androidx.annotation.NonNull;
 import com.ryanheise.audioservice.AudioServiceActivity;
 import io.flutter.embedding.engine.FlutterEngine;
@@ -20,13 +24,17 @@ public class MainActivity extends AudioServiceActivity {
     private String selectedDeviceId = "";
     private Equalizer softEqualizer;
     private int lastAudioSessionId = -1;
+    private MethodChannel routeChannel;
+    private ContentObserver volumeObserver;
+    private double lastObservedVolume = -1.0;
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
         super.configureFlutterEngine(flutterEngine);
 
-        new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL)
-            .setMethodCallHandler((call, result) -> {
+        routeChannel = new MethodChannel(flutterEngine.getDartExecutor().getBinaryMessenger(), CHANNEL);
+        registerVolumeObserver();
+        routeChannel.setMethodCallHandler((call, result) -> {
                 AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 switch (call.method) {
                     case "getAudioRouteInfo":
@@ -64,6 +72,42 @@ public class MainActivity extends AudioServiceActivity {
                         result.notImplemented();
                 }
             });
+    }
+
+    private void registerVolumeObserver() {
+        if (volumeObserver != null) return;
+        volumeObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override
+            public void onChange(boolean selfChange) {
+                super.onChange(selfChange);
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                double vol = getMediaVolume(am);
+                if (Math.abs(vol - lastObservedVolume) > 0.01 && routeChannel != null) {
+                    lastObservedVolume = vol;
+                    routeChannel.invokeMethod("onVolumeChanged", vol);
+                }
+            }
+        };
+        getApplicationContext().getContentResolver().registerContentObserver(
+            Settings.System.CONTENT_URI,
+            true,
+            volumeObserver
+        );
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (volumeObserver != null) {
+            getApplicationContext().getContentResolver().unregisterContentObserver(volumeObserver);
+            volumeObserver = null;
+        }
+        if (softEqualizer != null) {
+            try {
+                softEqualizer.release();
+            } catch (Exception ignored) {}
+            softEqualizer = null;
+        }
+        super.onDestroy();
     }
 
     private void applyAndroidSoftEqualizer(int sessionId, boolean enabled) {

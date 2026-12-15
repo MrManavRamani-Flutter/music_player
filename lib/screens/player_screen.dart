@@ -15,6 +15,7 @@ import '../providers/theme_provider.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/neon_pulse_loader.dart';
+import '../widgets/sleep_speed_sheet.dart';
 import '../widgets/smart_marquee_text.dart';
 import '../widgets/song_artwork.dart';
 
@@ -45,6 +46,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _loadedSongKey;
   int _lastScrolledLyricIdx = -1;
   final Map<LyricsLanguage, List<LrcLine>> _lyricsCacheByLang = {};
+  final Map<int, GlobalKey> _lyricKeys = {};
+
+  GlobalKey _keyForLyricLine(int idx) =>
+      _lyricKeys.putIfAbsent(idx, GlobalKey.new);
 
   @override
   void initState() {
@@ -109,6 +114,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_loadedSongKey == key) return;
     _loadedSongKey = key;
     _lyricsCacheByLang.clear();
+    _lyricKeys.clear();
     _lyricsLines = const [];
     _lastScrolledLyricIdx = -1;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -119,6 +125,8 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _loadLyricsForLang(Song song, LyricsLanguage lang) async {
     final cached = _lyricsCacheByLang[lang];
     if (cached != null) {
+      _lyricKeys.clear();
+      _lastScrolledLyricIdx = -1;
       setState(() {
         _lyricsLang = lang;
         _lyricsLines = cached;
@@ -142,12 +150,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         cacheId,
         raw,
         lang,
+        songLanguage: song.language,
       );
       if (!mounted) return;
       parsed = LyricsService.instance.parseLines(converted);
     }
 
     _lyricsCacheByLang[lang] = parsed;
+    _lyricKeys.clear();
+    _lastScrolledLyricIdx = -1;
     setState(() {
       _lyricsLines = parsed;
       _lyricsLoading = false;
@@ -157,17 +168,15 @@ class _PlayerScreenState extends State<PlayerScreen>
   void _scrollLyricToCenter(int activeIdx) {
     if (activeIdx < 0 || activeIdx == _lastScrolledLyricIdx) return;
     _lastScrolledLyricIdx = activeIdx;
-    if (!_lyricsScrollCtrl.hasClients) return;
-    final viewport = _lyricsScrollCtrl.position.viewportDimension;
-    final targetOffset = (activeIdx * 64.0 - viewport * 0.34).clamp(
-      0.0,
-      _lyricsScrollCtrl.position.maxScrollExtent,
-    );
-    _lyricsScrollCtrl.animateTo(
-      targetOffset,
-      duration: const Duration(milliseconds: 360),
-      curve: Curves.easeOutCubic,
-    );
+    final ctx = _lyricKeys[activeIdx]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.36,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   void _startRotation() {
@@ -384,6 +393,16 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ? null
                         : () => _downloadCurrent(current),
                   ),
+          IconButton(
+            tooltip: 'Sleep Timer & Speed',
+            icon: Icon(
+              Icons.bedtime_rounded,
+              color: (provider.hasSleepTimer || provider.playbackSpeed != 1.0)
+                  ? Colors.amberAccent
+                  : Colors.white70,
+            ),
+            onPressed: () => showSleepAndSpeedSheet(context),
+          ),
           IconButton(
             tooltip: 'Shuffle',
             icon: Icon(
@@ -951,6 +970,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   final isPast = activeIdx >= 0 && i < activeIdx;
 
                   return GestureDetector(
+                    key: _keyForLyricLine(i),
                     onTap: line.timestamp != null
                         ? () => provider.seek(line.timestamp!)
                         : null,
@@ -1368,63 +1388,91 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ),
                       ),
                       Expanded(
-                        child: ListView.separated(
-                          controller: scrollCtl,
+                        child: ReorderableListView.builder(
+                          scrollController: scrollCtl,
+                          buildDefaultDragHandles: false,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
                           ),
                           itemCount: q.length,
-                          separatorBuilder: (_, _) =>
-                              const Divider(color: Colors.white12, height: 8),
+                          onReorderItem: (oldIndex, newIndex) =>
+                              prov.moveQueueItem(oldIndex, newIndex),
                           itemBuilder: (ctx, i) {
                             final s = q[i];
                             final isCurrent = i == curIndex;
-                            return ListTile(
-                              leading: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: SongArtwork(
-                                  song: s,
-                                  width: 48,
-                                  height: 48,
+                            return Container(
+                              key: ValueKey('q_${i}_${s.id}_${s.name}'),
+                              decoration: const BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: Colors.white12,
+                                    width: 0.5,
+                                  ),
                                 ),
                               ),
-                              title: Text(
-                                s.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: isCurrent
-                                      ? Colors.amberAccent
-                                      : Colors.white,
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w600
-                                      : FontWeight.normal,
+                              child: ListTile(
+                                leading: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: SongArtwork(
+                                    song: s,
+                                    width: 48,
+                                    height: 48,
+                                  ),
                                 ),
-                              ),
-                              subtitle: Text(
-                                s.primaryArtists ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white60),
-                              ),
-                              trailing: isCurrent
-                                  ? const Icon(
-                                      Icons.equalizer,
-                                      color: Colors.amberAccent,
-                                    )
-                                  : IconButton(
-                                      icon: const Icon(
-                                        Icons.close,
-                                        color: Colors.white38,
-                                        size: 18,
+                                title: Text(
+                                  s.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isCurrent
+                                        ? Colors.amberAccent
+                                        : Colors.white,
+                                    fontWeight: isCurrent
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  s.primaryArtists ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white60),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    isCurrent
+                                        ? const Icon(
+                                            Icons.equalizer,
+                                            color: Colors.amberAccent,
+                                          )
+                                        : IconButton(
+                                            icon: const Icon(
+                                              Icons.close,
+                                              color: Colors.white38,
+                                              size: 18,
+                                            ),
+                                            onPressed: () => prov.removeAt(i),
+                                          ),
+                                    ReorderableDragStartListener(
+                                      index: i,
+                                      child: const Padding(
+                                        padding: EdgeInsets.only(left: 4),
+                                        child: Icon(
+                                          Icons.drag_handle_rounded,
+                                          color: Colors.white38,
+                                          size: 20,
+                                        ),
                                       ),
-                                      onPressed: () => prov.removeAt(i),
                                     ),
-                              onTap: () {
-                                Navigator.of(ctx).pop();
-                                prov.playAtIndex(i);
-                              },
+                                  ],
+                                ),
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  prov.playAtIndex(i);
+                                },
+                              ),
                             );
                           },
                         ),

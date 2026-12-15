@@ -17,6 +17,7 @@ import '../widgets/audio_output_sheet.dart';
 import '../widgets/neon_pulse_loader.dart';
 import '../widgets/playlists_hub_view.dart';
 import '../widgets/smart_marquee_text.dart';
+import '../widgets/song_actions_sheet.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/song_tile.dart';
 import 'download_screen.dart';
@@ -36,6 +37,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _listScrollCtrl = ScrollController();
   int _tabIndex = 0;
   bool _navCollapsed = false;
+
+  void _setNavCollapsed(bool collapsed) {
+    if (_navCollapsed == collapsed) return;
+    setState(() => _navCollapsed = collapsed);
+    context.read<ThemeProvider>().setNavCollapsed(collapsed);
+  }
 
   @override
   void initState() {
@@ -151,7 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
             (notification.scrollDelta ?? 0) > 6 &&
             notification.metrics.pixels > 36 &&
             !_navCollapsed) {
-          setState(() => _navCollapsed = true);
+          _setNavCollapsed(true);
         }
         return false;
       },
@@ -554,7 +561,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: Colors.white60,
                     size: 20,
                   ),
-                  onPressed: () => setState(() => _navCollapsed = true),
+                  onPressed: () => _setNavCollapsed(true),
                 ),
               ],
             ),
@@ -1045,6 +1052,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   isFavorite: library.isManualFavorite(s.id),
                   playCount: library.playCountFor(s.id),
                   onFavoriteToggle: () => library.toggleManualFavorite(s),
+                  onLongPress: () => showSongActionsSheet(
+                    context,
+                    s,
+                    onOpenPlayer: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PlayerScreen()),
+                    ),
+                  ),
                   onTap: () async {
                     final playerProv = context.read<PlayerProvider>();
                     final nav = Navigator.of(context);
@@ -1459,7 +1473,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Tooltip(
       message: 'Show Navigation Bar',
       child: GestureDetector(
-        onTap: () => setState(() => _navCollapsed = false),
+        onTap: () => _setNavCollapsed(false),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
@@ -1596,7 +1610,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: Colors.white60,
                   size: 20,
                 ),
-                onPressed: () => setState(() => _navCollapsed = true),
+                onPressed: () => _setNavCollapsed(true),
               ),
             ],
           ),

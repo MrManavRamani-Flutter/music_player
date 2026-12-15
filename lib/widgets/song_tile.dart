@@ -6,6 +6,7 @@ import 'song_artwork.dart';
 class SongTile extends StatelessWidget {
   final Song song;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final VoidCallback? onDownload;
   final VoidCallback? onFavoriteToggle;
   final bool isPlaying;
@@ -19,6 +20,7 @@ class SongTile extends StatelessWidget {
   const SongTile({
     required this.song,
     this.onTap,
+    this.onLongPress,
     this.onDownload,
     this.onFavoriteToggle,
     this.isPlaying = false,
@@ -79,11 +81,14 @@ class SongTile extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            height: 76,
-            child: Row(
-              children: [
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 74),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
                 if (indexBadge != null)
                   SizedBox(
                     width: 30,
@@ -222,6 +227,7 @@ class SongTile extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
               ],
+            ),
             ),
           ),
         ),

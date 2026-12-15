@@ -49,8 +49,10 @@
 - **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.
 
 ### 4. Pro Audio Player, Auto Synced Lyrics, Ear Care & Call Handling
-- **Full-Queue Hardware Controls**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds double/triple-tap **Next / Previous**, Lock-Screen artwork, and real-time **System Volume Slider** (`MPVolumeView` / `AudioManager`).
-- **Instagram-Style Swipeable Live Karaoke Lyrics (`Hinglish` • `English` • `Hindi` • `Original`)**: Swipe Right → Left directly inside `PlayerScreen` to open live LRC karaoke lyrics (`Hinglish` default), featuring real-time word-by-word neon gradient fill (`ShaderMask`) that auto-scrolls with the beat, clean `...` overflow truncation on long titles, and tap-to-seek (`LyricsService` via `LRCLIB` + `translator`).
+- **Full-Queue Hardware Controls & Drag Reorder**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds **Next / Previous**, Lock-Screen artwork, real-time two-way **System Volume Sync** (`MPVolumeView` on iOS + `ContentObserver` on Android), plus **Drag-and-Drop Queue Reordering**, **Play Next**, and long-press **Song Actions**.
+- **Sleep Timer & Playback Speed (`SleepSpeedSheet`)**: Set countdown sleep timers (`10m`–`60m` or *End of Track*) with a **smooth 3s volume fade-out** before pausing, and tune playback speed (`0.75x` – `1.5x`).
+- **Recently Played & Listening Insights**: Tracks your **Recently Played** jump-back-in strip plus live play count, listening minutes, and offline vault stats inside `FavoritesBody`.
+- **Instagram-Style Swipeable Live Karaoke Lyrics (`Hinglish` • `English` • `Hindi` • `Original`)**: Swipe Right → Left directly inside `PlayerScreen` to open live LRC karaoke lyrics (`Hinglish` default with smart Roman-Hindi detection to preserve original Bollywood phrasing without re-translation lag), featuring real-time neon gradient fill (`ShaderMask`), exact `GlobalKey` auto-scroll centering, clean `...` overflow truncation, and tap-to-seek.
 - **Ear Care & Soft Sound Mode**: Protects hearing during extended headphone/earbud sessions with a gentle warm gain curve (`0.78`), **840ms smooth soft fade-in** on play/resume, automatic headphone **safe max volume cap** (`70%` default, adjustable `45%–100%` in Settings), and an Android hardware `Equalizer` softening harsh `>= 3.5 kHz` highs by `-4 dB`.
 - **Multi-Device Audio Output Picker (`AudioOutputSheet`)**: Lists all connected devices (*Phone Speaker*, *AirPods*, *Bluetooth Buds*, *Wired Headphones*, *iOS AirPlay Picker*) so you can route playback to a specific device or use Auto mode.
 - **Smart Call Handling**: Uses iOS CallKit (`CXCallObserver`) + `AudioSession` interruptions to **auto-pause** on incoming/outgoing calls and **auto-resume** when the call ends—staying paused if you manually stopped music before answering.
@@ -106,7 +108,9 @@ lib/
     ├── audio_output_sheet.dart       # Multi-device output switcher & volume slider
     ├── neon_pulse_loader.dart        # Custom waveform Neon Pulse loading animation
     ├── playlists_hub_view.dart       # 2-column portrait / 3-column landscape playlists grid
+    ├── sleep_speed_sheet.dart      # Smart fade-out Sleep Timer & Playback Speed tuner
     ├── smart_marquee_text.dart       # Single-line static text + marquee only on overflow
+    ├── song_actions_sheet.dart       # Long-press Play Next / Queue / Lyrics / Offline actions
     ├── song_artwork.dart             # Offline-first local thumbnail / CachedNetworkImage
     ├── song_tile.dart                # Numbered neon track card with progress & actions
     └── synced_lyrics_sheet.dart      # Live karaoke LRC viewer (Hinglish/Hindi/English)

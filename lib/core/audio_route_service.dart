@@ -153,6 +153,12 @@ class AudioRouteService {
       } else if (call.method == 'onVolumeChanged' && call.arguments is num) {
         final vol = (call.arguments as num).toDouble().clamp(0.0, 1.0);
         volumeNotifier.value = vol;
+        if (earCareLimiterEnabled &&
+            (routeNotifier.value.isBluetoothConnected ||
+                routeNotifier.value.isHeadphonesConnected) &&
+            vol > earSafeCap + 0.03) {
+          unawaited(setSystemVolume(earSafeCap));
+        }
       }
     });
 
