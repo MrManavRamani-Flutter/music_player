@@ -360,7 +360,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 168),
       itemCount: active.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, i) {
@@ -519,7 +519,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
         ),
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 168),
             itemCount: songs.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {

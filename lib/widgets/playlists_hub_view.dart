@@ -25,7 +25,7 @@ class _PlaylistsHubViewState extends State<PlaylistsHubView> {
     final activeLower = widget.activeQuery.trim().toLowerCase();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 168),
       children: [
         // Filter playlists without horizontal scrolling
         TextField(

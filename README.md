@@ -19,7 +19,7 @@
 
 | Pillar | What You Get |
 | :--- | :--- |
-| 🎨 **Neon Concert UI** | 4-tab shell (**Discover • Playlists • Favorites • Offline**), 2-column gradient **Playlists Hub** (zero endless horizontal scroll), and live progress mini-player dock |
+| 🎨 **Neon Concert Glass UI** | Floating frosted-glass AppBar & Bottom Nav (`BackdropFilter`), 2-column gradient **Playlists Hub**, `NeonPulseLoader` animation, and live progress mini-player dock |
 | 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
 | ⚡ **Fast Smart Discovery** | 1-based progressive API calls (`10 → 20` songs + infinite scroll), **Playlist + Suggestions fallback** so every tab returns 10–20+ songs, per-query disk cache, and real byte-level `%` progress |
 | ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, plus permanent `.mp3` + cover thumbnail + lyrics storage |
@@ -44,7 +44,7 @@
   - **Downloading (`Active`)**: Track-by-track progress bar, `%` readout, queued status, and individual cancel buttons.
   - **Downloaded (`Completed`)**: Local cover art (`Image.file`), saved **Lyrics** viewer, file sizes, Play Offline, Share, and Delete.
 - **Permanent Storage & Update-Safe Installs**: Audio, cover art, and lyrics live in permanent `MusicDownloads/` storage, and `release_cli.sh` uses in-place `devicectl` / `adb install -r` upgrades so installing a new release **never wipes existing downloads**. Deleting a track from Offline Vault cleanly removes it from Disk, Catalog, Queue, Favorites, and Search state.
-- **Stop & Resume Auto-Download**: Pause/Stop background trending sync from the Home banner, Offline Vault, or Settings—resuming picks up **only remaining tracks** from where you stopped.
+- **Byte-Resumable Stop & Resume (`Range: bytes=...`)**: Downloads stream into `.mp3.part` files; pausing/stopping auto-download preserves downloaded bytes on disk so resuming continues from the exact saved percentage (e.g. `64% → 100%`) without wasting mobile data.
 - **Zero Re-Downloads & API Load Reduction**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`), skipping redundant downloads and `getSongById` calls.
 - **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.
 

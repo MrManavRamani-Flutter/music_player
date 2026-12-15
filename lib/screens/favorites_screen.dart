@@ -119,7 +119,7 @@ class FavoritesBody extends StatelessWidget {
         ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 168),
             itemCount: favs.length,
             itemBuilder: (ctx, i) {
               final s = favs[i];

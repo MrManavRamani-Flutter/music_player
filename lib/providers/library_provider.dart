@@ -324,16 +324,17 @@ class LibraryProvider extends ChangeNotifier {
     await _persist();
   }
 
-  /// Downloads audio + permanent thumbnail + lyrics with real byte progress.
+  /// Downloads audio (byte-resumable) + permanent thumbnail + lyrics with real progress.
   Future<Song?> downloadSongWithProgress(Song song) async {
     if (isDownloaded(song)) {
       return resolveOffline(song);
     }
 
+    final existingPartial = await DownloadService.getPartialProgress(song.name);
     final token = CancelToken();
     _cancelTokensById[song.id] = token;
     _activeSongsById[song.id] = song;
-    _downloadProgressById[song.id] = 0.0;
+    _downloadProgressById[song.id] = existingPartial ?? 0.0;
     notifyListeners();
 
     final saved = await DownloadService.downloadSongComplete(
@@ -362,6 +363,11 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   void cancelSingleDownload(String songId) {
+    final song = _activeSongsById[songId] ??
+        _pendingAutoQueue.cast<Song?>().firstWhere(
+          (s) => s?.id == songId,
+          orElse: () => null,
+        );
     _cancelTokensById[songId]?.cancel();
     _cancelTokensById.remove(songId);
     _activeSongsById.remove(songId);
@@ -369,6 +375,9 @@ class LibraryProvider extends ChangeNotifier {
     _autoDownloadingIds.remove(songId);
     _trendingTrackFractions.remove(songId);
     _pendingAutoQueue.removeWhere((s) => s.id == songId);
+    if (song != null) {
+      unawaited(DownloadService.discardPartialDownload(song.name));
+    }
     notifyListeners();
   }
 
@@ -468,9 +477,26 @@ class LibraryProvider extends ChangeNotifier {
     trendingTotalCount = targets.length;
     trendingCompletedCount = targets.length - pending.length;
     _trendingTrackFractions.clear();
+
+    // Seed saved partial progress from `.mp3.part` files so Resume starts
+    // immediately at the previously downloaded % instead of 0%.
+    final List<Song> prioritized = [];
+    final List<Song> fresh = [];
+    for (final s in pending) {
+      final partial = await DownloadService.getPartialProgress(s.name);
+      if (partial != null && partial > 0) {
+        _trendingTrackFractions[s.id] = partial;
+        _downloadProgressById[s.id] = partial;
+        prioritized.add(s);
+      } else {
+        fresh.add(s);
+      }
+    }
+
     _pendingAutoQueue
       ..clear()
-      ..addAll(pending);
+      ..addAll(prioritized)
+      ..addAll(fresh);
     notifyListeners();
 
     Future<void> worker() async {
@@ -483,12 +509,15 @@ class LibraryProvider extends ChangeNotifier {
           continue;
         }
 
+        final existingPartial = await DownloadService.getPartialProgress(
+          song.name,
+        );
         final token = CancelToken();
         _cancelTokensById[song.id] = token;
         _autoDownloadingIds.add(song.id);
         _activeSongsById[song.id] = song;
-        _downloadProgressById[song.id] = 0.0;
-        _trendingTrackFractions[song.id] = 0.0;
+        _downloadProgressById[song.id] = existingPartial ?? 0.0;
+        _trendingTrackFractions[song.id] = existingPartial ?? 0.0;
         notifyListeners();
 
         final saved = await DownloadService.downloadSongComplete(

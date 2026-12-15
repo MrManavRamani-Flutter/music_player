@@ -114,6 +114,10 @@ This document records every technical issue encountered in this repository along
   2. Only cache non-empty responses in `ApiService`, and have `refresh()` clear memory cache + pass `forceRefresh: true` (`useCache: false`).
   3. Use `AlwaysScrollableScrollPhysics` on empty/error `ListView` states in `HomeScreen`.
 
+### Issue D: Stopping & resuming auto-download restarted tracks from 0%
+- **Root Cause**: Cancelling `Dio.download` deleted the partially downloaded `.mp3` file on `CancelToken.isCancel`, forcing `Resume` to re-download the entire track from byte `0` and wasting mobile data.
+- **Solution**: Implemented `.mp3.part` + `.part.meta` streaming with HTTP `Range: bytes=<offset>-` (`206 Partial Content`) in `DownloadService._downloadWithResume`. Stopping keeps partial bytes intact; resuming prioritizes `.part` tracks and continues from their exact saved byte percentage.
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced

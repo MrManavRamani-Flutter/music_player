@@ -11,7 +11,7 @@ class DownloadService {
   static final Dio _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 20),
-      receiveTimeout: const Duration(minutes: 2),
+      receiveTimeout: const Duration(minutes: 3),
       persistentConnection: true,
     ),
   );
@@ -60,6 +60,45 @@ class DownloadService {
     return cleaned.isEmpty
         ? 'track_${DateTime.now().millisecondsSinceEpoch}'
         : cleaned;
+  }
+
+  /// Returns any saved partial progress (0.0..1.0) from `.mp3.part` + `.part.meta`
+  /// so paused downloads resume from exact byte offset instead of 0%.
+  static Future<double?> getPartialProgress(String songName) async {
+    try {
+      final folder = await getMusicDirectory();
+      final safeName = sanitizeFileName(songName);
+      final partFile = File('${folder.path}/$safeName.mp3.part');
+      final metaFile = File('${folder.path}/$safeName.mp3.part.meta');
+      if (!await partFile.exists()) return null;
+      final existing = await partFile.length();
+      if (existing <= 0) return null;
+      if (await metaFile.exists()) {
+        final raw = await metaFile.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['totalBytes'] is int) {
+          final total = decoded['totalBytes'] as int;
+          if (total > 0) return (existing / total).clamp(0.0, 0.99);
+        }
+      }
+      return 0.01;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Deletes `.mp3.part` and `.part.meta` only when user explicitly cancels a track.
+  static Future<void> discardPartialDownload(String songName) async {
+    try {
+      final folder = await getMusicDirectory();
+      final safeName = sanitizeFileName(songName);
+      final partFile = File('${folder.path}/$safeName.mp3.part');
+      final metaFile = File('${folder.path}/$safeName.mp3.part.meta');
+      if (await partFile.exists()) await partFile.delete();
+      if (await metaFile.exists()) await metaFile.delete();
+    } catch (e) {
+      debugPrint('Discard partial error: $e');
+    }
   }
 
   /// Returns the local `.mp3` path if the song is already downloaded, else null.
@@ -112,7 +151,6 @@ class DownloadService {
                 if (p != null &&
                     diskPaths.contains(p) &&
                     File(p).lengthSync() > 1024) {
-                  // Verify thumbnail file still exists
                   if (song.localImagePath != null &&
                       !File(song.localImagePath!).existsSync()) {
                     song = song.copyWith(localImagePath: '');
@@ -129,7 +167,6 @@ class DownloadService {
       }
     }
 
-    // Backfill any `.mp3` files on disk not yet in the catalog
     bool addedLegacy = false;
     for (final f in filesOnDisk) {
       if (!seenPaths.contains(f.path) && f.lengthSync() > 1024) {
@@ -201,8 +238,126 @@ class DownloadService {
     return null;
   }
 
-  /// Downloads audio + permanent thumbnail + lyrics (if available) and persists
-  /// them into `offline_catalog_v1.json`. Never re-downloads an existing track.
+  static int _parseTotalFromHeaders(Headers headers, int existingOffset) {
+    final contentRange = headers.value('content-range');
+    if (contentRange != null) {
+      final slashIdx = contentRange.lastIndexOf('/');
+      if (slashIdx != -1) {
+        final totalStr = contentRange.substring(slashIdx + 1).trim();
+        final parsed = int.tryParse(totalStr);
+        if (parsed != null && parsed > 0) return parsed;
+      }
+    }
+    final contentLengthStr = headers.value('content-length');
+    final contentLen = int.tryParse(contentLengthStr ?? '');
+    if (contentLen != null && contentLen > 0) {
+      return existingOffset + contentLen;
+    }
+    return -1;
+  }
+
+  /// Resumable stream download using `.mp3.part` + HTTP `Range: bytes=<offset>-`.
+  /// When paused/stopped (`CancelToken`), keeps `.mp3.part` & `.part.meta` on disk
+  /// so resuming continues from the exact byte offset without re-downloading!
+  static Future<void> _downloadWithResume(
+    String audioUrl,
+    String finalSavePath, {
+    void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final finalFile = File(finalSavePath);
+    if (await finalFile.exists() && await finalFile.length() > 1024) {
+      final len = await finalFile.length();
+      onProgress?.call(len, len);
+      return;
+    }
+
+    final partFile = File('$finalSavePath.part');
+    final metaFile = File('$finalSavePath.part.meta');
+    int existingBytes = 0;
+    if (await partFile.exists()) {
+      existingBytes = await partFile.length();
+    }
+
+    final headers = <String, dynamic>{};
+    if (existingBytes > 0) {
+      headers['Range'] = 'bytes=$existingBytes-';
+    }
+
+    final response = await _dio.get<ResponseBody>(
+      audioUrl,
+      cancelToken: cancelToken,
+      options: Options(
+        responseType: ResponseType.stream,
+        headers: headers,
+        validateStatus: (status) =>
+            status != null && (status == 200 || status == 206 || status == 416),
+      ),
+    );
+
+    final statusCode = response.statusCode ?? 200;
+
+    // 416 means requested offset >= server length -> file already fully downloaded
+    if (statusCode == 416 && existingBytes > 1024) {
+      await partFile.rename(finalSavePath);
+      if (await metaFile.exists()) await metaFile.delete();
+      onProgress?.call(existingBytes, existingBytes);
+      return;
+    }
+
+    final bool appending = statusCode == 206 && existingBytes > 0;
+    final int baseOffset = appending ? existingBytes : 0;
+    final int totalBytes = _parseTotalFromHeaders(response.headers, baseOffset);
+
+    if (totalBytes > 0) {
+      await metaFile.writeAsString(jsonEncode({'totalBytes': totalBytes}));
+    }
+
+    if (baseOffset > 0 && totalBytes > 0) {
+      onProgress?.call(baseOffset, totalBytes);
+    }
+
+    final sink = partFile.openWrite(
+      mode: appending ? FileMode.append : FileMode.write,
+    );
+
+    int receivedTotal = baseOffset;
+    try {
+      final stream = response.data?.stream;
+      if (stream != null) {
+        await for (final chunk in stream) {
+          if (cancelToken?.isCancelled ?? false) {
+            break;
+          }
+          sink.add(chunk);
+          receivedTotal += chunk.length;
+          onProgress?.call(receivedTotal, totalBytes);
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+
+    if (cancelToken?.isCancelled ?? false) {
+      // Keep `.mp3.part` and `.part.meta` intact on pause/stop!
+      throw DioException.requestCancelled(
+        requestOptions: response.requestOptions,
+        reason: 'Paused by user',
+      );
+    }
+
+    // Completed cleanly -> atomically promote `.part` to final `.mp3`
+    if (await partFile.exists() && await partFile.length() > 1024) {
+      await partFile.rename(finalSavePath);
+    }
+    if (await metaFile.exists()) {
+      await metaFile.delete();
+    }
+  }
+
+  /// Downloads audio (byte-resumable) + permanent thumbnail + lyrics and saves
+  /// into `offline_catalog_v1.json`. Never re-downloads an existing track.
   static Future<Song?> downloadSongComplete(
     Song song, {
     void Function(int received, int total)? onProgress,
@@ -211,7 +366,6 @@ class DownloadService {
     final catalog = await loadOfflineCatalog();
     final safeNameKey = sanitizeFileName(song.name).toLowerCase();
 
-    // 1. Check if already permanently stored by ID or sanitized file name
     final existingIdx = catalog.indexWhere(
       (s) =>
           (song.id.isNotEmpty && s.id == song.id) ||
@@ -222,7 +376,6 @@ class DownloadService {
       var existing = catalog[existingIdx];
       bool changed = false;
 
-      // Backfill thumbnail if missing
       if ((existing.localImagePath == null ||
               existing.localImagePath!.isEmpty ||
               !File(existing.localImagePath!).existsSync()) &&
@@ -237,7 +390,6 @@ class DownloadService {
         }
       }
 
-      // Backfill lyrics if missing
       if ((existing.lyrics == null || existing.lyrics!.isEmpty) &&
           (song.hasLyrics || existing.hasLyrics) &&
           song.id.isNotEmpty) {
@@ -255,7 +407,6 @@ class DownloadService {
       return existing;
     }
 
-    // 2. Download fresh audio to permanent storage
     final audioUrl = song.bestAudio;
     if (audioUrl == null || audioUrl.trim().isEmpty) return null;
 
@@ -264,22 +415,17 @@ class DownloadService {
       final safeName = sanitizeFileName(song.name);
       final savePath = '${folder.path}/$safeName.mp3';
 
-      if (!File(savePath).existsSync() || File(savePath).lengthSync() <= 1024) {
-        await _dio.download(
-          audioUrl,
-          savePath,
-          cancelToken: cancelToken,
-          onReceiveProgress: onProgress,
-        );
-      }
+      await _downloadWithResume(
+        audioUrl,
+        savePath,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+      );
 
       if (cancelToken?.isCancelled ?? false) {
-        final partial = File(savePath);
-        if (await partial.exists()) await partial.delete();
         return null;
       }
 
-      // Download cover thumbnail + fetch lyrics in parallel
       final thumbFuture = downloadThumbnail(
         song.bestImage,
         song.id.isNotEmpty ? song.id : safeName,
@@ -300,7 +446,6 @@ class DownloadService {
             song.hasLyrics || (lyricsText != null && lyricsText.isNotEmpty),
       );
 
-      // Put newest download at the top of the catalog
       catalog.removeWhere(
         (s) =>
             (savedSong.id.isNotEmpty && s.id == savedSong.id) ||
@@ -312,9 +457,7 @@ class DownloadService {
       return savedSong;
     } on DioException catch (e) {
       if (CancelToken.isCancel(e)) {
-        final folder = await getMusicDirectory();
-        final partial = File('${folder.path}/${sanitizeFileName(song.name)}.mp3');
-        if (await partial.exists()) await partial.delete();
+        // Keep `.mp3.part` intact so Resume continues from exact byte offset!
         return null;
       }
       debugPrint('Download error: $e');
@@ -325,11 +468,11 @@ class DownloadService {
     }
   }
 
-  /// Legacy helper preserved for compatibility.
   static Future<String?> downloadSong(
     String url,
     String fileName, {
     void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
     if (url.trim().isEmpty) return null;
 
@@ -341,10 +484,11 @@ class DownloadService {
       final safeName = sanitizeFileName(fileName);
       final savePath = '${folder.path}/$safeName.mp3';
 
-      await _dio.download(
+      await _downloadWithResume(
         url,
         savePath,
-        onReceiveProgress: onProgress,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
       );
 
       return savePath;
@@ -354,7 +498,7 @@ class DownloadService {
     }
   }
 
-  /// Deletes a downloaded song, its local thumbnail, and removes it from catalog.
+  /// Deletes a downloaded song, any `.part` file, its local thumbnail, and removes it from catalog.
   static Future<bool> deleteOfflineSong(Song song) async {
     try {
       final path = song.localPath;
@@ -362,6 +506,8 @@ class DownloadService {
         final file = File(path);
         if (await file.exists()) await file.delete();
       }
+      await discardPartialDownload(song.name);
+
       final thumbPath = song.localImagePath;
       if (thumbPath != null && thumbPath.isNotEmpty) {
         final thumbFile = File(thumbPath);
