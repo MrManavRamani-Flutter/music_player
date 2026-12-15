@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -16,6 +15,7 @@ import '../providers/theme_provider.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/neon_pulse_loader.dart';
 import '../widgets/playlists_hub_view.dart';
+import '../widgets/smart_marquee_text.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/song_tile.dart';
 import 'download_screen.dart';
@@ -34,6 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _listScrollCtrl = ScrollController();
   int _tabIndex = 0;
+  bool _navCollapsed = false;
 
   @override
   void initState() {
@@ -133,6 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final favs = library.priorityFavorites;
     final offlineCount = library.downloadedSongs.length;
     final activeDownCount = library.activeDownloads.length;
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackground,
@@ -148,50 +151,142 @@ class _HomeScreenState extends State<HomeScreen> {
           bottom: false,
           child: Column(
             children: [
-              // Floating Frosted Glass AppBar
-              _buildHeader(theme),
+              // Floating Frosted Glass AppBar (compact in landscape)
+              _buildHeader(theme, isLandscape: isLandscape),
 
               // Body extends cleanly behind the Floating Glass Bottom Dock
               Expanded(
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: IndexedStack(
-                        index: _tabIndex,
-                        children: [
-                          _buildDiscoverTab(
-                            search,
-                            player,
-                            library,
-                            favs,
-                            theme,
-                          ),
-                          PlaylistsHubView(
-                            activeQuery: search.query,
-                            onSelectPlaylist: _selectCategoryAndOpenFeed,
-                          ),
-                          const FavoritesBody(),
-                          const DownloadsBody(),
-                        ],
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: (notification) {
+                          if (notification is ScrollUpdateNotification &&
+                              notification.metrics.axis == Axis.vertical &&
+                              (notification.scrollDelta ?? 0) > 6 &&
+                              notification.metrics.pixels > 36 &&
+                              !_navCollapsed) {
+                            setState(() => _navCollapsed = true);
+                          }
+                          return false;
+                        },
+                        child: IndexedStack(
+                          index: _tabIndex,
+                          children: [
+                            _buildDiscoverTab(
+                              search,
+                              player,
+                              library,
+                              favs,
+                              theme,
+                              isLandscape: isLandscape,
+                            ),
+                            PlaylistsHubView(
+                              activeQuery: search.query,
+                              onSelectPlaylist: _selectCategoryAndOpenFeed,
+                            ),
+                            const FavoritesBody(),
+                            const DownloadsBody(),
+                          ],
+                        ),
                       ),
                     ),
 
-                    // Floating Mini-Player + Frosted Glass Bottom Nav Dock
+                    // Floating Mini-Player + Auto-Hide Frosted Bottom Nav Dock
                     Positioned(
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (player.current != null)
-                            _buildMiniPlayer(player, theme),
-                          _buildBottomNav(
-                            favs.length,
-                            offlineCount + activeDownCount,
-                            theme,
-                          ),
-                        ],
+                      child: isLandscape
+                          ? SafeArea(
+                              top: false,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  6,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    if (player.current != null)
+                                      Expanded(
+                                        flex: 5,
+                                        child: _buildMiniPlayer(
+                                          player,
+                                          theme,
+                                          compact: true,
+                                        ),
+                                      ),
+                                    if (player.current != null &&
+                                        !_navCollapsed)
+                                      const SizedBox(width: 8),
+                                    if (!_navCollapsed)
+                                      Expanded(
+                                        flex: 6,
+                                        child: _buildBottomNav(
+                                          favs.length,
+                                          offlineCount + activeDownCount,
+                                          theme,
+                                          compact: true,
+                                        ),
+                                      )
+                                    else
+                                      const Spacer(),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (player.current != null)
+                                  _buildMiniPlayer(player, theme),
+                                AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 240),
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, anim) =>
+                                      SizeTransition(
+                                        sizeFactor: anim,
+                                        alignment: Alignment.bottomCenter,
+                                        child: FadeTransition(
+                                          opacity: anim,
+                                          child: child,
+                                        ),
+                                      ),
+                                  child: _navCollapsed
+                                      ? const SizedBox(
+                                          key: ValueKey('nav-hidden'),
+                                          height: 8,
+                                        )
+                                      : _buildBottomNav(
+                                          favs.length,
+                                          offlineCount + activeDownCount,
+                                          theme,
+                                          key: const ValueKey('nav-visible'),
+                                        ),
+                                ),
+                              ],
+                            ),
+                    ),
+
+                    // Sleek Side Floating Button when Bottom Nav is collapsed on scroll
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutBack,
+                      right: _navCollapsed ? 12 : -84,
+                      bottom: isLandscape
+                          ? (player.current != null ? 14 : 14)
+                          : (player.current != null ? 92 : 24),
+                      child: SafeArea(
+                        top: false,
+                        child: _buildSideNavRestoreButton(
+                          favs.length,
+                          offlineCount + activeDownCount,
+                          theme,
+                        ),
                       ),
                     ),
                   ],
@@ -204,15 +299,23 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHeader(ThemeProvider theme) {
+  Widget _buildHeader(ThemeProvider theme, {bool isLandscape = false}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        isLandscape ? 4 : 8,
+        12,
+        isLandscape ? 4 : 8,
+      ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(isLandscape ? 16 : 22),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: isLandscape ? 10 : 12,
+              vertical: isLandscape ? 5 : 8,
+            ),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
@@ -237,13 +340,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: isLandscape ? 28 : 36,
+                  height: isLandscape ? 28 : 36,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: [theme.preset.primary, theme.preset.secondary],
                     ),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(isLandscape ? 9 : 12),
                     boxShadow: [
                       BoxShadow(
                         color: theme.preset.primary.withValues(alpha: 0.45),
@@ -251,10 +354,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.graphic_eq_rounded,
                     color: Colors.white,
-                    size: 20,
+                    size: isLandscape ? 16 : 20,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -264,14 +367,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Text(
                         _headerTitle(),
-                        style: const TextStyle(
-                          fontSize: 18.5,
+                        style: TextStyle(
+                          fontSize: isLandscape ? 15.5 : 18.5,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 0.3,
                           color: Colors.white,
                         ),
                       ),
-                      if (_tabIndex == 0)
+                      if (_tabIndex == 0 && !isLandscape)
                         const Text(
                           'Live Stream • Smart Offline Sync',
                           style: TextStyle(fontSize: 10.5, color: Colors.white60),
@@ -371,119 +474,194 @@ class _HomeScreenState extends State<HomeScreen> {
     PlayerProvider player,
     LibraryProvider library,
     List<Song> favs,
-    ThemeProvider theme,
-  ) {
+    ThemeProvider theme, {
+    bool isLandscape = false,
+  }) {
     final activeLower = search.query.trim().toLowerCase();
     final activeTitle = search.query.trim().isEmpty
         ? 'Discover Music'
         : search.query.trim();
 
-    return Column(
-      children: [
-        // Search Bar
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
-          child: Row(
-            children: [
-              Expanded(child: _buildSearch(search)),
-              const SizedBox(width: 8),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.07),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: IconButton(
-                  tooltip: 'Refresh',
-                  icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                  onPressed: () => search.refresh(),
-                ),
-              ),
-            ],
-          ),
+    final searchAndVibes = <Widget>[
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+          isLandscape ? 12 : 16,
+          2,
+          isLandscape ? 8 : 16,
+          8,
         ),
-
-        // Compact Smart Vibe Switcher (No endless horizontal scroll!)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: [
-              ...CategoryCatalog.quickPicks.map((item) {
-                final isSelected =
-                    activeLower == item.query.trim().toLowerCase();
-                return GestureDetector(
-                  onTap: () => _selectCategoryAndOpenFeed(item.query),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: isSelected
-                          ? LinearGradient(colors: item.gradient)
-                          : null,
-                      color: isSelected
-                          ? null
-                          : Colors.white.withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isSelected
-                            ? Colors.white.withValues(alpha: 0.5)
-                            : Colors.white12,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(item.icon, size: 14, color: Colors.white),
-                        const SizedBox(width: 5),
-                        Text(
-                          item.title,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.w500,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-              // "All Playlists" button -> switches directly to 2-col Playlists Hub
-              GestureDetector(
-                onTap: () => setState(() => _tabIndex = 1),
-                child: Container(
+        child: Row(
+          children: [
+            Expanded(child: _buildSearch(search)),
+            const SizedBox(width: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: IconButton(
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                onPressed: () => search.refresh(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: isLandscape ? 12 : 16),
+        child: Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            ...CategoryCatalog.quickPicks.map((item) {
+              final isSelected = activeLower == item.query.trim().toLowerCase();
+              return GestureDetector(
+                onTap: () => _selectCategoryAndOpenFeed(item.query),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.purpleAccent.withValues(alpha: 0.16),
+                    gradient: isSelected
+                        ? LinearGradient(colors: item.gradient)
+                        : null,
+                    color: isSelected
+                        ? null
+                        : Colors.white.withValues(alpha: 0.07),
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(
-                      color: Colors.purpleAccent.withValues(alpha: 0.45),
+                      color: isSelected
+                          ? Colors.white.withValues(alpha: 0.5)
+                          : Colors.white12,
                     ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(item.icon, size: 14, color: Colors.white),
+                      const SizedBox(width: 5),
+                      Text(
+                        item.title,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            GestureDetector(
+              onTap: () => setState(() => _tabIndex = 1),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.purpleAccent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.purpleAccent.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.grid_view_rounded,
+                      size: 14,
+                      color: Colors.amberAccent,
+                    ),
+                    SizedBox(width: 5),
+                    Text(
+                      'All Vibes',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.amberAccent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (search.isBackgroundRefreshing || search.isRetrievingChunks)
+        _buildApiProgressBanner(search),
+      if (library.isSyncingTrendingOffline)
+        _buildTrendingOfflineSyncBanner(library),
+      if (search.songs.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            isLandscape ? 12 : 16,
+            10,
+            isLandscape ? 8 : 16,
+            4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${activeTitle[0].toUpperCase()}${activeTitle.substring(1)} • ${search.songs.length} Tracks',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () async {
+                  final nav = Navigator.of(context);
+                  await context.read<PlayerProvider>().setQueue(
+                    List<Song>.from(search.songs),
+                    startIndex: 0,
+                    play: true,
+                  );
+                  if (!mounted) return;
+                  nav.push(
+                    MaterialPageRoute(builder: (_) => const PlayerScreen()),
+                  );
+                },
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [theme.preset.primary, theme.preset.secondary],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.grid_view_rounded,
-                        size: 14,
-                        color: Colors.amberAccent,
+                        Icons.play_arrow_rounded,
+                        size: 16,
+                        color: Colors.white,
                       ),
-                      SizedBox(width: 5),
+                      SizedBox(width: 3),
                       Text(
-                        'All Vibes',
+                        'Play Mix',
                         style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.amberAccent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
                       ),
                     ],
@@ -493,39 +671,155 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+    ];
 
-        // Real API background refresh / chunked retrieval progress bar
-        if (search.isBackgroundRefreshing || search.isRetrievingChunks)
-          _buildApiProgressBanner(search),
-
-        // Default Trending Offline Sync banner
-        if (library.isSyncingTrendingOffline)
-          _buildTrendingOfflineSyncBanner(library),
-
-        // Active Feed Hero Bar ("Now Browsing: ... • Play All")
-        if (search.songs.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Row(
+    final songListPane = RefreshIndicator(
+      onRefresh: () => search.refresh(),
+      child: Builder(
+        builder: (_) {
+          if (search.loading && search.songs.isEmpty) {
+            return _buildInitialApiProgress(search, theme);
+          }
+          if (search.error != null && search.songs.isEmpty) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                Expanded(
-                  child: Text(
-                    '${activeTitle[0].toUpperCase()}${activeTitle.substring(1)} • ${search.songs.length} Tracks',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
+                SizedBox(height: isLandscape ? 32 : 100),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.wifi_off_rounded,
+                        size: 48,
+                        color: Colors.white54,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        search.error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => search.refresh(),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Retry'),
+                          ),
+                          if (library.downloadedSongs.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() => _tabIndex = 3),
+                              icon: const Icon(Icons.offline_pin_rounded),
+                              label: Text(
+                                'Offline (${library.downloadedSongs.length})',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                InkWell(
+              ],
+            );
+          }
+          if (search.songs.isEmpty) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                SizedBox(height: isLandscape ? 48 : 130),
+                const Center(
+                  child: Text(
+                    'Search songs or explore Playlists & Vibes',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          final bottomPad = isLandscape
+              ? ((player.current != null || !_navCollapsed) ? 84.0 : 28.0)
+              : (player.current != null
+                    ? (_navCollapsed ? 96.0 : 168.0)
+                    : (_navCollapsed ? 32.0 : 104.0));
+
+          return NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification.metrics.pixels >=
+                  notification.metrics.maxScrollExtent - 240) {
+                search.loadMore();
+              }
+              return false;
+            },
+            child: ListView.builder(
+              controller: _listScrollCtrl,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                isLandscape ? 8 : 16,
+                6,
+                isLandscape ? 14 : 16,
+                bottomPad,
+              ),
+              itemCount:
+                  search.songs.length +
+                  ((search.loadingMore || search.hasMore) ? 1 : 0),
+              itemBuilder: (ctx, i) {
+                if (i >= search.songs.length) {
+                  if (search.loadingMore) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: Center(
+                        child: NeonPulseLoader(
+                          size: 46,
+                          primaryColor: theme.preset.primary,
+                          secondaryColor: theme.preset.secondary,
+                          progress: search.receiveFraction,
+                          sublabel: search.receivePercentage != null
+                              ? 'Loading more... ${search.receivePercentage}%'
+                              : 'Loading more songs...',
+                        ),
+                      ),
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Center(
+                      child: OutlinedButton.icon(
+                        onPressed: search.loadMore,
+                        icon: const Icon(Icons.expand_more_rounded),
+                        label: const Text('Load more songs'),
+                      ),
+                    ),
+                  );
+                }
+
+                final s = search.songs[i];
+                final isCurrent = player.current?.id == s.id;
+                final isDownloading = library.isDownloading(s.id);
+                final downloadProgress = library.downloadProgressFor(s.id);
+
+                return SongTile(
+                  song: s,
+                  indexBadge: i + 1,
+                  isPlaying: isCurrent,
+                  isDownloading: isDownloading,
+                  downloadProgress: downloadProgress,
+                  isDownloaded: library.isDownloaded(s),
+                  isFavorite: library.isManualFavorite(s.id),
+                  playCount: library.playCountFor(s.id),
+                  onFavoriteToggle: () => library.toggleManualFavorite(s),
                   onTap: () async {
+                    final playerProv = context.read<PlayerProvider>();
                     final nav = Navigator.of(context);
-                    await context.read<PlayerProvider>().setQueue(
+                    await playerProv.setQueue(
                       List<Song>.from(search.songs),
-                      startIndex: 0,
+                      startIndex: i,
                       play: true,
                     );
                     if (!mounted) return;
@@ -533,207 +827,39 @@ class _HomeScreenState extends State<HomeScreen> {
                       MaterialPageRoute(builder: (_) => const PlayerScreen()),
                     );
                   },
-                  borderRadius: BorderRadius.circular(18),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [theme.preset.primary, theme.preset.secondary],
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.play_arrow_rounded,
-                          size: 16,
-                          color: Colors.white,
-                        ),
-                        SizedBox(width: 3),
-                        Text(
-                          'Play Mix',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        // Song List
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => search.refresh(),
-            child: Builder(
-              builder: (_) {
-                if (search.loading && search.songs.isEmpty) {
-                  return _buildInitialApiProgress(search, theme);
-                }
-                if (search.error != null && search.songs.isEmpty) {
-                  return ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      const SizedBox(height: 100),
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.wifi_off_rounded,
-                              size: 48,
-                              color: Colors.white54,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              search.error!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                            const SizedBox(height: 16),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                FilledButton.icon(
-                                  onPressed: () => search.refresh(),
-                                  icon: const Icon(Icons.refresh),
-                                  label: const Text('Retry'),
-                                ),
-                                if (library.downloadedSongs.isNotEmpty)
-                                  OutlinedButton.icon(
-                                    onPressed: () =>
-                                        setState(() => _tabIndex = 3),
-                                    icon: const Icon(Icons.offline_pin_rounded),
-                                    label: Text(
-                                      'Offline (${library.downloadedSongs.length})',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                if (search.songs.isEmpty) {
-                  return ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      SizedBox(height: 130),
-                      Center(
-                        child: Text(
-                          'Search songs or explore Playlists & Vibes',
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-
-                return NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (notification.metrics.pixels >=
-                        notification.metrics.maxScrollExtent - 240) {
-                      search.loadMore();
-                    }
-                    return false;
-                  },
-                  child: ListView.builder(
-                    controller: _listScrollCtrl,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      6,
-                      16,
-                      player.current != null ? 168 : 104,
-                    ),
-                    itemCount:
-                        search.songs.length +
-                        ((search.loadingMore || search.hasMore) ? 1 : 0),
-                    itemBuilder: (ctx, i) {
-                      if (i >= search.songs.length) {
-                        if (search.loadingMore) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 18),
-                            child: Center(
-                              child: NeonPulseLoader(
-                                size: 46,
-                                primaryColor: theme.preset.primary,
-                                secondaryColor: theme.preset.secondary,
-                                progress: search.receiveFraction,
-                                sublabel: search.receivePercentage != null
-                                    ? 'Loading more... ${search.receivePercentage}%'
-                                    : 'Loading more songs...',
-                              ),
-                            ),
-                          );
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Center(
-                            child: OutlinedButton.icon(
-                              onPressed: search.loadMore,
-                              icon: const Icon(Icons.expand_more_rounded),
-                              label: const Text('Load more songs'),
-                            ),
-                          ),
-                        );
-                      }
-
-                      final s = search.songs[i];
-                      final isCurrent = player.current?.id == s.id;
-                      final isDownloading = library.isDownloading(s.id);
-                      final downloadProgress = library.downloadProgressFor(
-                        s.id,
-                      );
-
-                      return SongTile(
-                        song: s,
-                        indexBadge: i + 1,
-                        isPlaying: isCurrent,
-                        isDownloading: isDownloading,
-                        downloadProgress: downloadProgress,
-                        isDownloaded: library.isDownloaded(s),
-                        isFavorite: library.isManualFavorite(s.id),
-                        playCount: library.playCountFor(s.id),
-                        onFavoriteToggle: () => library.toggleManualFavorite(s),
-                        onTap: () async {
-                          final playerProv = context.read<PlayerProvider>();
-                          final nav = Navigator.of(context);
-                          await playerProv.setQueue(
-                            List<Song>.from(search.songs),
-                            startIndex: i,
-                            play: true,
-                          );
-                          if (!mounted) return;
-                          nav.push(
-                            MaterialPageRoute(
-                              builder: (_) => const PlayerScreen(),
-                            ),
-                          );
-                        },
-                        onDownload: () => _downloadSong(s),
-                      );
-                    },
-                  ),
+                  onDownload: () => _downloadSong(s),
                 );
               },
             ),
+          );
+        },
+      ),
+    );
+
+    if (isLandscape) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 280,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 84),
+              children: searchAndVibes,
+            ),
           ),
-        ),
+          VerticalDivider(
+            width: 1,
+            color: Colors.white.withValues(alpha: 0.08),
+          ),
+          Expanded(child: songListPane),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        ...searchAndVibes,
+        Expanded(child: songListPane),
       ],
     );
   }
@@ -925,7 +1051,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return parts.isEmpty ? 'Unknown Song' : parts.join(' • ');
   }
 
-  Widget _buildMiniPlayer(PlayerProvider player, ThemeProvider theme) {
+  Widget _buildMiniPlayer(
+    PlayerProvider player,
+    ThemeProvider theme, {
+    bool compact = false,
+  }) {
     final s = player.current!;
     return GestureDetector(
       onTap: () => Navigator.push(
@@ -933,9 +1063,14 @@ class _HomeScreenState extends State<HomeScreen> {
         MaterialPageRoute(builder: (_) => const PlayerScreen()),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
+        padding: EdgeInsets.fromLTRB(
+          compact ? 0 : 14,
+          compact ? 0 : 2,
+          compact ? 0 : 14,
+          compact ? 0 : 4,
+        ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(compact ? 18 : 20),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
             child: Container(
@@ -947,7 +1082,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     theme.preset.primary.withValues(alpha: 0.75),
                   ],
                 ),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(compact ? 18 : 20),
                 border: Border.all(
                   color: Colors.white.withValues(alpha: 0.2),
                 ),
@@ -963,12 +1098,21 @@ class _HomeScreenState extends State<HomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+                    padding: EdgeInsets.fromLTRB(
+                      compact ? 8 : 10,
+                      compact ? 5 : 7,
+                      6,
+                      compact ? 5 : 7,
+                    ),
                     child: Row(
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(10),
-                          child: SongArtwork(song: s, width: 42, height: 42),
+                          child: SongArtwork(
+                            song: s,
+                            width: compact ? 36 : 42,
+                            height: compact ? 36 : 42,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -977,17 +1121,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: [
                               SizedBox(
                                 height: 18,
-                                child: Marquee(
+                                child: SmartMarqueeText(
                                   text: _buildSongDescription(s),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
                                     color: Colors.white,
                                   ),
-                                  velocity: 35.0,
-                                  blankSpace: 50.0,
-                                  pauseAfterRound: const Duration(seconds: 1),
-                                  startPadding: 8.0,
                                 ),
                               ),
                               Text(
@@ -1006,20 +1146,26 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                         IconButton(
+                          visualDensity: compact
+                              ? VisualDensity.compact
+                              : VisualDensity.standard,
                           icon: Icon(
                             player.audio.playing
                                 ? Icons.pause_circle_filled_rounded
                                 : Icons.play_circle_filled_rounded,
                             color: Colors.white,
-                            size: 32,
+                            size: compact ? 28 : 32,
                           ),
                           onPressed: () => player.togglePlay(),
                         ),
                         IconButton(
-                          icon: const Icon(
+                          visualDensity: compact
+                              ? VisualDensity.compact
+                              : VisualDensity.standard,
+                          icon: Icon(
                             Icons.skip_next_rounded,
                             color: Colors.white,
-                            size: 25,
+                            size: compact ? 22 : 25,
                           ),
                           onPressed: () => player.next(),
                         ),
@@ -1051,80 +1197,71 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildBottomNav(int favCount, int offlineCount, ThemeProvider theme) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+  Widget _buildSideNavRestoreButton(
+    int favCount,
+    int offlineCount,
+    ThemeProvider theme,
+  ) {
+    IconData tabIcon;
+    int badge = 0;
+    switch (_tabIndex) {
+      case 1:
+        tabIcon = Icons.grid_view_rounded;
+        break;
+      case 2:
+        tabIcon = Icons.favorite_rounded;
+        badge = favCount;
+        break;
+      case 3:
+        tabIcon = Icons.offline_pin_rounded;
+        badge = offlineCount;
+        break;
+      default:
+        tabIcon = Icons.explore_rounded;
+    }
+
+    return Tooltip(
+      message: 'Show Navigation Bar',
+      child: GestureDetector(
+        onTap: () => setState(() => _navCollapsed = false),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    (theme.amoledBlack
-                            ? Colors.black
-                            : const Color(0xFF1A0D2E))
-                        .withValues(alpha: 0.78),
-                    (theme.amoledBlack
-                            ? Colors.black
-                            : const Color(0xFF0E0719))
-                        .withValues(alpha: 0.85),
+                    theme.preset.primary.withValues(alpha: 0.88),
+                    theme.preset.secondary.withValues(alpha: 0.88),
                   ],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
                 ),
-                borderRadius: BorderRadius.circular(28),
+                borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.16),
+                  color: Colors.white.withValues(alpha: 0.35),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
+                    color: theme.preset.primary.withValues(alpha: 0.45),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
                   ),
                 ],
               ),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _NavItem(
-                    icon: Icons.explore_rounded,
-                    label: 'Discover',
-                    selected: _tabIndex == 0,
-                    accent: theme.preset.primary,
-                    secondary: theme.preset.secondary,
-                    onTap: () => setState(() => _tabIndex = 0),
+                  Badge(
+                    isLabelVisible: badge > 0,
+                    label: Text('$badge'),
+                    child: Icon(tabIcon, color: Colors.white, size: 20),
                   ),
-                  _NavItem(
-                    icon: Icons.grid_view_rounded,
-                    label: 'Playlists',
-                    selected: _tabIndex == 1,
-                    accent: theme.preset.primary,
-                    secondary: theme.preset.secondary,
-                    onTap: () => setState(() => _tabIndex = 1),
-                  ),
-                  _NavItem(
-                    icon: Icons.favorite_rounded,
-                    label: 'Favorites',
-                    badgeCount: favCount,
-                    selected: _tabIndex == 2,
-                    accent: theme.preset.primary,
-                    secondary: theme.preset.secondary,
-                    onTap: () => setState(() => _tabIndex = 2),
-                  ),
-                  _NavItem(
-                    icon: Icons.offline_pin_rounded,
-                    label: 'Offline',
-                    badgeCount: offlineCount,
-                    selected: _tabIndex == 3,
-                    accent: theme.preset.primary,
-                    secondary: theme.preset.secondary,
-                    onTap: () => setState(() => _tabIndex = 3),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    color: Colors.white,
+                    size: 18,
                   ),
                 ],
               ),
@@ -1134,12 +1271,123 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  Widget _buildBottomNav(
+    int favCount,
+    int offlineCount,
+    ThemeProvider theme, {
+    bool compact = false,
+    Key? key,
+  }) {
+    final navCard = ClipRRect(
+      borderRadius: BorderRadius.circular(compact ? 22 : 28),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 6 : 8,
+            vertical: compact ? 4 : 6,
+          ),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                (theme.amoledBlack ? Colors.black : const Color(0xFF1A0D2E))
+                    .withValues(alpha: 0.78),
+                (theme.amoledBlack ? Colors.black : const Color(0xFF0E0719))
+                    .withValues(alpha: 0.85),
+              ],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
+            borderRadius: BorderRadius.circular(compact ? 22 : 28),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.16),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _NavItem(
+                icon: Icons.explore_rounded,
+                label: 'Discover',
+                selected: _tabIndex == 0,
+                compact: compact,
+                accent: theme.preset.primary,
+                secondary: theme.preset.secondary,
+                onTap: () => setState(() => _tabIndex = 0),
+              ),
+              _NavItem(
+                icon: Icons.grid_view_rounded,
+                label: 'Playlists',
+                selected: _tabIndex == 1,
+                compact: compact,
+                accent: theme.preset.primary,
+                secondary: theme.preset.secondary,
+                onTap: () => setState(() => _tabIndex = 1),
+              ),
+              _NavItem(
+                icon: Icons.favorite_rounded,
+                label: 'Favorites',
+                badgeCount: favCount,
+                selected: _tabIndex == 2,
+                compact: compact,
+                accent: theme.preset.primary,
+                secondary: theme.preset.secondary,
+                onTap: () => setState(() => _tabIndex = 2),
+              ),
+              _NavItem(
+                icon: Icons.offline_pin_rounded,
+                label: 'Offline',
+                badgeCount: offlineCount,
+                selected: _tabIndex == 3,
+                compact: compact,
+                accent: theme.preset.primary,
+                secondary: theme.preset.secondary,
+                onTap: () => setState(() => _tabIndex = 3),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Hide Navigation Bar',
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white60,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => _navCollapsed = true),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (compact) {
+      return KeyedSubtree(key: key, child: navCard);
+    }
+
+    return SafeArea(
+      key: key,
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        child: navCard,
+      ),
+    );
+  }
 }
 
 class _NavItem extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final bool compact;
   final int badgeCount;
   final Color accent;
   final Color secondary;
@@ -1152,6 +1400,7 @@ class _NavItem extends StatelessWidget {
     required this.accent,
     required this.secondary,
     required this.onTap,
+    this.compact = false,
     this.badgeCount = 0,
   });
 
@@ -1164,7 +1413,10 @@ class _NavItem extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 10 : 14,
+          vertical: compact ? 4 : 7,
+        ),
         decoration: BoxDecoration(
           gradient: selected
               ? LinearGradient(
@@ -1191,13 +1443,13 @@ class _NavItem extends StatelessWidget {
             Badge(
               isLabelVisible: badgeCount > 0,
               label: Text('$badgeCount'),
-              child: Icon(icon, color: color, size: 21),
+              child: Icon(icon, color: color, size: compact ? 18 : 21),
             ),
-            const SizedBox(height: 2),
+            if (!compact) const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: compact ? 9.5 : 10.5,
                 fontWeight: selected ? FontWeight.bold : FontWeight.w500,
                 color: color,
               ),

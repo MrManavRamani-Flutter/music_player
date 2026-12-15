@@ -151,80 +151,109 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     final theme = context.watch<ThemeProvider>();
     final songs = library.downloadedSongs;
     final active = library.activeDownloads;
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
 
-    return RefreshIndicator(
-      onRefresh: library.refreshDownloadedIndex,
-      child: Column(
+    final autoSyncCard = Container(
+      margin: isLandscape
+          ? const EdgeInsets.fromLTRB(12, 4, 8, 8)
+          : const EdgeInsets.fromLTRB(16, 6, 16, 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: isLandscape ? 12 : 14,
+        vertical: isLandscape ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+      ),
+      child: Row(
         children: [
-          // Auto-Download Stop / Start Master Card
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-            ),
-            child: Row(
+          Icon(
+            library.isSyncingTrendingOffline
+                ? Icons.downloading_rounded
+                : library.autoSyncTrendingEnabled
+                ? Icons.offline_bolt_rounded
+                : Icons.pause_circle_outline_rounded,
+            color: library.autoSyncTrendingEnabled
+                ? theme.preset.primary
+                : Colors.white54,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
+                Text(
                   library.isSyncingTrendingOffline
-                      ? Icons.downloading_rounded
+                      ? 'Auto-Downloading (${library.trendingSyncPercent}%)'
                       : library.autoSyncTrendingEnabled
-                      ? Icons.offline_bolt_rounded
-                      : Icons.pause_circle_outline_rounded,
-                  color: library.autoSyncTrendingEnabled
-                      ? theme.preset.primary
-                      : Colors.white54,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        library.isSyncingTrendingOffline
-                            ? 'Auto-Downloading (${library.trendingSyncPercent}%)'
-                            : library.autoSyncTrendingEnabled
-                            ? 'Auto-Download: ON'
-                            : 'Auto-Download: Stopped',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                      Text(
-                        library.autoSyncTrendingEnabled
-                            ? 'Tap Stop anytime to pause; Resume picks up remaining songs'
-                            : 'Paused — tap Resume to continue from where it stopped',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ],
+                      ? 'Auto-Download: ON'
+                      : 'Auto-Download: Stopped',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: () => library.togglePauseResumeTrendingSync(),
-                  icon: Icon(
-                    library.autoSyncTrendingEnabled
-                        ? Icons.stop_rounded
-                        : Icons.play_arrow_rounded,
-                    size: 18,
-                  ),
-                  label: Text(
-                    library.autoSyncTrendingEnabled ? 'Stop' : 'Resume',
+                Text(
+                  library.autoSyncTrendingEnabled
+                      ? 'Tap Stop anytime to pause'
+                      : 'Paused — tap Resume anytime',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.white54,
                   ),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 6),
+          FilledButton.tonalIcon(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 32),
+            ),
+            onPressed: () => library.togglePauseResumeTrendingSync(),
+            icon: Icon(
+              library.autoSyncTrendingEnabled
+                  ? Icons.stop_rounded
+                  : Icons.play_arrow_rounded,
+              size: 16,
+            ),
+            label: Text(
+              library.autoSyncTrendingEnabled ? 'Stop' : 'Resume',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
 
-          // Segmented Toggle: Downloaded vs Downloading
-          Padding(
+    final segmentControls = isLandscape
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+            child: Column(
+              children: [
+                _SegmentButton(
+                  label: 'Downloaded (${songs.length})',
+                  icon: Icons.offline_pin_rounded,
+                  selected: _subTab == 0,
+                  accent: theme.preset.secondary,
+                  onTap: () => setState(() => _subTab = 0),
+                ),
+                const SizedBox(height: 8),
+                _SegmentButton(
+                  label: 'Downloading (${active.length})',
+                  icon: Icons.downloading_rounded,
+                  selected: _subTab == 1,
+                  accent: theme.preset.primary,
+                  onTap: () => setState(() => _subTab = 1),
+                ),
+              ],
+            ),
+          )
+        : Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
@@ -249,14 +278,57 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 8),
+          );
 
-          Expanded(
-            child: _subTab == 1
-                ? _buildDownloadingList(active, library, theme)
-                : _buildDownloadedList(songs, player, library, theme),
-          ),
+    final activeListPane = _subTab == 1
+        ? _buildDownloadingList(
+            active,
+            library,
+            theme,
+            isLandscape: isLandscape,
+          )
+        : _buildDownloadedList(
+            songs,
+            player,
+            library,
+            theme,
+            isLandscape: isLandscape,
+          );
+
+    if (isLandscape) {
+      return RefreshIndicator(
+        onRefresh: library.refreshDownloadedIndex,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 268,
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 84),
+                children: [
+                  autoSyncCard,
+                  segmentControls,
+                ],
+              ),
+            ),
+            VerticalDivider(
+              width: 1,
+              color: Colors.white.withValues(alpha: 0.08),
+            ),
+            Expanded(child: activeListPane),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: library.refreshDownloadedIndex,
+      child: Column(
+        children: [
+          autoSyncCard,
+          segmentControls,
+          const SizedBox(height: 8),
+          Expanded(child: activeListPane),
         ],
       ),
     );
@@ -265,13 +337,14 @@ class _DownloadsBodyState extends State<DownloadsBody> {
   Widget _buildDownloadingList(
     List<ActiveDownloadItem> active,
     LibraryProvider library,
-    ThemeProvider theme,
-  ) {
+    ThemeProvider theme, {
+    bool isLandscape = false,
+  }) {
     if (active.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          const SizedBox(height: 110),
+          SizedBox(height: isLandscape ? 36 : 110),
           Center(
             child: Column(
               children: [
@@ -303,7 +376,12 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 168),
+      padding: EdgeInsets.fromLTRB(
+        isLandscape ? 10 : 16,
+        4,
+        16,
+        isLandscape ? 88 : 168,
+      ),
       itemCount: active.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (ctx, i) {
@@ -402,14 +480,15 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     List<Song> songs,
     PlayerProvider player,
     LibraryProvider library,
-    ThemeProvider theme,
-  ) {
+    ThemeProvider theme, {
+    bool isLandscape = false,
+  }) {
     if (songs.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        children: const [
-          SizedBox(height: 120),
-          Center(
+        children: [
+          SizedBox(height: isLandscape ? 36 : 120),
+          const Center(
             child: Column(
               children: [
                 Icon(
@@ -462,7 +541,12 @@ class _DownloadsBodyState extends State<DownloadsBody> {
         ),
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 168),
+            padding: EdgeInsets.fromLTRB(
+              isLandscape ? 10 : 16,
+              4,
+              16,
+              isLandscape ? 88 : 168,
+            ),
             itemCount: songs.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {

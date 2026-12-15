@@ -62,7 +62,9 @@ class LibraryProvider extends ChangeNotifier {
 
   String? lastAutoDownloadedMessage;
   void Function(Song deleted)? onSongDeletedEverywhere;
+  VoidCallback? onCatalogUpdated;
   bool _initialized = false;
+  bool _isRepairingAssets = false;
 
   bool get initialized => _initialized;
   List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
@@ -189,21 +191,57 @@ class LibraryProvider extends ChangeNotifier {
   Future<void> refreshDownloadedIndex() async {
     try {
       final catalog = await DownloadService.loadOfflineCatalog();
-      _downloadedCatalog = catalog;
-      _offlineById.clear();
-      _offlineByName.clear();
-
-      for (final s in catalog) {
-        if (s.id.isNotEmpty) _offlineById[s.id] = s;
-        final nameKey = DownloadService.sanitizeFileName(s.name).toLowerCase();
-        _offlineByName[nameKey] = s;
-        if (s.id.isNotEmpty) {
-          _songsById[s.id] = _mergeOfflineIntoSong(_songsById[s.id] ?? s, s);
-        }
-      }
+      _applyCatalog(catalog);
       notifyListeners();
+      onCatalogUpdated?.call();
+      unawaited(_repairMissingAssetsInBackground());
     } catch (e) {
       debugPrint('refreshDownloadedIndex error: $e');
+    }
+  }
+
+  void _applyCatalog(List<Song> catalog) {
+    _downloadedCatalog = catalog;
+    _offlineById.clear();
+    _offlineByName.clear();
+
+    for (final s in catalog) {
+      if (s.id.isNotEmpty) _offlineById[s.id] = s;
+      final nameKey = DownloadService.sanitizeFileName(s.name).toLowerCase();
+      _offlineByName[nameKey] = s;
+      if (s.id.isNotEmpty) {
+        _songsById[s.id] = _mergeOfflineIntoSong(_songsById[s.id] ?? s, s);
+      }
+    }
+  }
+
+  Future<void> _repairMissingAssetsInBackground() async {
+    if (_isRepairingAssets || _downloadedCatalog.isEmpty) return;
+    final needsWork = _downloadedCatalog.any(
+      (s) =>
+          s.localImagePath == null ||
+          s.localImagePath!.isEmpty ||
+          !File(s.localImagePath!).existsSync() ||
+          s.images.isEmpty ||
+          s.primaryArtists == 'Downloaded Track',
+    );
+    if (!needsWork) return;
+
+    _isRepairingAssets = true;
+    try {
+      final repaired = await DownloadService.repairMissingOfflineAssets(
+        _downloadedCatalog,
+      );
+      if (repaired != null) {
+        _applyCatalog(repaired);
+        unawaited(_persist());
+        notifyListeners();
+        onCatalogUpdated?.call();
+      }
+    } catch (e) {
+      debugPrint('Background offline asset repair skipped: $e');
+    } finally {
+      _isRepairingAssets = false;
     }
   }
 
@@ -227,7 +265,11 @@ class LibraryProvider extends ChangeNotifier {
       hasLyrics: base.hasLyrics || offline.hasLyrics || bestLyrics != null,
       albumName: base.albumName ?? offline.albumName,
       singers: base.singers ?? offline.singers,
-      primaryArtists: base.primaryArtists ?? offline.primaryArtists,
+      primaryArtists:
+          (base.primaryArtists == null ||
+              base.primaryArtists == 'Downloaded Track')
+          ? (offline.primaryArtists ?? base.primaryArtists)
+          : base.primaryArtists,
       duration: base.duration ?? offline.duration,
       language: base.language ?? offline.language,
       releaseYear: base.releaseYear ?? offline.releaseYear,

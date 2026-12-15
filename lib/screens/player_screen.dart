@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:just_audio/just_audio.dart';
-import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +12,7 @@ import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/smart_marquee_text.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/synced_lyrics_sheet.dart';
 
@@ -296,124 +296,295 @@ class _PlayerScreenState extends State<PlayerScreen>
                 ),
 
                 SafeArea(
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 12),
+                  child: LayoutBuilder(
+                    builder: (ctx, box) {
+                      final isLandscape = box.maxWidth > box.maxHeight;
 
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        child: _GlassCard(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: SongArtwork(
-                                  song: current,
-                                  width: 84,
-                                  height: 84,
-                                  iconSize: 36,
-                                ),
+                      final infoCard = _GlassCard(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: SongArtwork(
+                                song: current,
+                                width: isLandscape ? 64 : 84,
+                                height: isLandscape ? 64 : 84,
+                                iconSize: isLandscape ? 30 : 36,
                               ),
-
-                              const SizedBox(width: 12),
-
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      current.name,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    current.name,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: isLandscape ? 15 : 16,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    maxLines: isLandscape ? 1 : 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    current.primaryArtists ??
+                                        (current.primaryArtistsList.isNotEmpty
+                                            ? current.primaryArtistsList
+                                                  .map((a) => a.name)
+                                                  .join(', ')
+                                            : 'Unknown Artist'),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    height: 20,
+                                    child: SmartMarqueeText(
+                                      text: buildSongDescription(current),
                                       style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
                                         color: Colors.white,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
                                       ),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
                                     ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      current.primaryArtists ??
-                                          (current.primaryArtistsList.isNotEmpty
-                                              ? current.primaryArtistsList
-                                                    .map((a) => a.name)
-                                                    .join(', ')
-                                              : 'Unknown Artist'),
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 12,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              width: 68,
+                              height: isLandscape ? 68 : 84,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.white12),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 8,
+                                    sigmaY: 8,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Tooltip(
+                                        message: 'Open Playlist',
+                                        child: IconButton(
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 38,
+                                            minHeight: 38,
+                                          ),
+                                          onPressed: () =>
+                                              _openQueueSheet(context),
+                                          icon: const Icon(
+                                            Icons.queue_music_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          ),
+                                        ),
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    SizedBox(
-                                      height: 20,
-                                      child: Marquee(
-                                        text: buildSongDescription(current),
+                                      Text(
+                                        'Queue (${provider.queue.length})',
+                                        textAlign: TextAlign.center,
                                         style: const TextStyle(
-                                          fontSize: 13,
+                                          color: Colors.white70,
+                                          fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: Colors.white,
                                         ),
-                                        velocity: 34.0,
-                                        blankSpace: 50.0,
-                                        pauseAfterRound: const Duration(
-                                          seconds: 1,
-                                        ),
-                                        startPadding: 6.0,
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Container(
-                                width: 72,
-                                height: 84,
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: Colors.white12),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: BackdropFilter(
-                                    filter: ImageFilter.blur(
-                                      sigmaX: 8,
-                                      sigmaY: 8,
+                            ),
+                          ],
+                        ),
+                      );
+
+                      final discStage = Center(
+                        child: LayoutBuilder(
+                          builder: (ctx, constraints) {
+                            final size =
+                                math.min(
+                                  constraints.maxWidth,
+                                  constraints.maxHeight,
+                                ) *
+                                (isLandscape ? 0.84 : 0.72);
+                            return SizedBox(
+                              width: size,
+                              height: size * 1.02,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Positioned.fill(
+                                    child: Center(
+                                      child: AnimatedBuilder(
+                                        animation: _rotationController,
+                                        builder: (_, _) {
+                                          final pulse =
+                                              0.5 +
+                                              0.5 *
+                                                  math.sin(
+                                                    _rotationController.value *
+                                                        4 *
+                                                        math.pi,
+                                                  );
+                                          final activeGlow = provider
+                                                  .audio
+                                                  .playing
+                                              ? (0.28 + pulse * 0.25)
+                                              : 0.14;
+                                          return Container(
+                                            width: size * 0.98,
+                                            height: size * 0.98,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              gradient: RadialGradient(
+                                                colors: [
+                                                  theme.preset.primary
+                                                      .withValues(
+                                                    alpha: activeGlow,
+                                                  ),
+                                                  theme.preset.secondary
+                                                      .withValues(
+                                                    alpha: activeGlow * 0.6,
+                                                  ),
+                                                  Colors.transparent,
+                                                ],
+                                                radius: 0.9,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
                                     ),
+                                  ),
+                                  _RotatingDisc(
+                                    size: size * 0.88,
+                                    song: current,
+                                    rotationController: _rotationController,
+                                  ),
+                                  Positioned(
+                                    right: size * 0.06,
+                                    top: size * -0.02,
+                                    child: AnimatedBuilder(
+                                      animation: _needleController,
+                                      builder: (context, child) {
+                                        final angle =
+                                            lerpDouble(
+                                              -0.45,
+                                              -0.02,
+                                              _needleController.value,
+                                            ) ??
+                                            -0.45;
+                                        return Transform.rotate(
+                                          angle: angle,
+                                          alignment: const FractionalOffset(
+                                            0.15,
+                                            0.12,
+                                          ),
+                                          child: child,
+                                        );
+                                      },
+                                      child: _NeedleWidget(),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      );
+
+                      final volumeRow = ValueListenableBuilder<double>(
+                        valueListenable:
+                            AudioRouteService.instance.volumeNotifier,
+                        builder: (_, vol, _) => Row(
+                          children: [
+                            Icon(
+                              vol <= 0.01
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_down_rounded,
+                              size: 20,
+                              color: Colors.white60,
+                            ),
+                            Expanded(
+                              child: SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  trackHeight: 3,
+                                  thumbShape: const RoundSliderThumbShape(
+                                    enabledThumbRadius: 6,
+                                  ),
+                                ),
+                                child: Slider(
+                                  value: vol,
+                                  min: 0.0,
+                                  max: 1.0,
+                                  activeColor: theme.preset.primary,
+                                  inactiveColor: Colors.white24,
+                                  onChanged: (v) => AudioRouteService.instance
+                                      .setSystemVolume(v),
+                                ),
+                              ),
+                            ),
+                            const Icon(
+                              Icons.volume_up_rounded,
+                              size: 20,
+                              color: Colors.white60,
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (isLandscape) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                          child: Row(
+                            children: [
+                              Expanded(flex: 4, child: discStage),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                flex: 6,
+                                child: Center(
+                                  child: SingleChildScrollView(
                                     child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Tooltip(
-                                          message: 'Open Playlist',
-                                          child: IconButton(
-                                            padding: EdgeInsets.zero,
-                                            constraints: const BoxConstraints(
-                                              minWidth: 44,
-                                              minHeight: 44,
-                                            ),
-                                            onPressed: () =>
-                                                _openQueueSheet(context),
-                                            icon: const Icon(
-                                              Icons.queue_music_rounded,
-                                              color: Colors.white,
-                                              size: 26,
-                                            ),
-                                          ),
+                                        infoCard,
+                                        const SizedBox(height: 8),
+                                        _ProgressBar(
+                                          audio: provider.audio,
+                                          onSeek: (pos) => provider.seek(pos),
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          'Queue (${provider.queue.length})',
-                                          textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
+                                        _ControlsRow(
+                                          onPlayPause: () =>
+                                              provider.togglePlay(),
+                                          onPrev: () async {
+                                            if (loading) return;
+                                            await _onPrev();
+                                          },
+                                          onNext: () async {
+                                            if (loading) return;
+                                            await _onNext();
+                                          },
+                                          audio: provider.audio,
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
                                           ),
+                                          child: volumeRow,
                                         ),
                                       ],
                                     ),
@@ -422,178 +593,46 @@ class _PlayerScreenState extends State<PlayerScreen>
                               ),
                             ],
                           ),
-                        ),
-                      ),
+                        );
+                      }
 
-                      const SizedBox(height: 18),
-
-                      Expanded(
-                        child: Center(
-                          child: LayoutBuilder(
-                            builder: (ctx, constraints) {
-                              final size =
-                                  math.min(
-                                    constraints.maxWidth,
-                                    constraints.maxHeight,
-                                  ) *
-                                  0.72;
-                              return SizedBox(
-                                width: size,
-                                height: size * 1.02,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    Positioned.fill(
-                                      child: Center(
-                                        child: AnimatedBuilder(
-                                          animation: _rotationController,
-                                          builder: (_, _) {
-                                            final pulse =
-                                                0.5 +
-                                                0.5 *
-                                                    math.sin(
-                                                      _rotationController.value *
-                                                          4 *
-                                                          math.pi,
-                                                    );
-                                            final activeGlow = provider
-                                                    .audio
-                                                    .playing
-                                                ? (0.28 + pulse * 0.25)
-                                                : 0.14;
-                                            return Container(
-                                              width: size * 0.98,
-                                              height: size * 0.98,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                gradient: RadialGradient(
-                                                  colors: [
-                                                    theme.preset.primary
-                                                        .withValues(
-                                                      alpha: activeGlow,
-                                                    ),
-                                                    theme.preset.secondary
-                                                        .withValues(
-                                                      alpha: activeGlow * 0.6,
-                                                    ),
-                                                    Colors.transparent,
-                                                  ],
-                                                  radius: 0.9,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                    ),
-                                    _RotatingDisc(
-                                      size: size * 0.88,
-                                      song: current,
-                                      rotationController: _rotationController,
-                                    ),
-                                    Positioned(
-                                      right: size * 0.06,
-                                      top: size * -0.02,
-                                      child: AnimatedBuilder(
-                                        animation: _needleController,
-                                        builder: (context, child) {
-                                          final angle =
-                                              lerpDouble(
-                                                -0.45,
-                                                -0.02,
-                                                _needleController.value,
-                                              ) ??
-                                              -0.45;
-                                          return Transform.rotate(
-                                            angle: angle,
-                                            alignment: const FractionalOffset(
-                                              0.15,
-                                              0.12,
-                                            ),
-                                            child: child,
-                                          );
-                                        },
-                                        child: _NeedleWidget(),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
+                      return Column(
+                        children: [
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            child: infoCard,
+                          ),
+                          const SizedBox(height: 18),
+                          Expanded(child: discStage),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: _ProgressBar(
+                              audio: provider.audio,
+                              onSeek: (pos) => provider.seek(pos),
+                            ),
+                          ),
+                          _ControlsRow(
+                            onPlayPause: () => provider.togglePlay(),
+                            onPrev: () async {
+                              if (loading) return;
+                              await _onPrev();
                             },
+                            onNext: () async {
+                              if (loading) return;
+                              await _onNext();
+                            },
+                            audio: provider.audio,
                           ),
-                        ),
-                      ),
-
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _ProgressBar(
-                          audio: provider.audio,
-                          onSeek: (pos) => provider.seek(pos),
-                        ),
-                      ),
-
-                      _ControlsRow(
-                        onPlayPause: () => provider.togglePlay(),
-                        onPrev: () async {
-                          if (loading) return;
-                          await _onPrev();
-                        },
-                        onNext: () async {
-                          if (loading) return;
-                          await _onNext();
-                        },
-                        audio: provider.audio,
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      // System / Buds Volume Slider
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: ValueListenableBuilder<double>(
-                          valueListenable:
-                              AudioRouteService.instance.volumeNotifier,
-                          builder: (_, vol, _) => Row(
-                            children: [
-                              Icon(
-                                vol <= 0.01
-                                    ? Icons.volume_off_rounded
-                                    : Icons.volume_down_rounded,
-                                size: 20,
-                                color: Colors.white60,
-                              ),
-                              Expanded(
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    trackHeight: 3,
-                                    thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 6,
-                                    ),
-                                  ),
-                                  child: Slider(
-                                    value: vol,
-                                    min: 0.0,
-                                    max: 1.0,
-                                    activeColor: theme.preset.primary,
-                                    inactiveColor: Colors.white24,
-                                    onChanged: (v) => AudioRouteService
-                                        .instance
-                                        .setSystemVolume(v),
-                                  ),
-                                ),
-                              ),
-                              const Icon(
-                                Icons.volume_up_rounded,
-                                size: 20,
-                                color: Colors.white60,
-                              ),
-                            ],
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: volumeRow,
                           ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 12),
-                    ],
+                          const SizedBox(height: 12),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],

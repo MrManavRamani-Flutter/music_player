@@ -19,7 +19,7 @@
 
 | Pillar | What You Get |
 | :--- | :--- |
-| 🎨 **Neon Concert Glass UI** | Floating frosted-glass AppBar & Bottom Nav (`BackdropFilter`), 2-column gradient **Playlists Hub**, `NeonPulseLoader` animation, and live progress mini-player dock |
+| 🎨 **Neon Concert Glass UI** | Floating frosted-glass AppBar, **auto-hide Bottom Nav → Side Floating Pill** on scroll, responsive **2-pane Landscape / Rotated layout**, 3-column/2-column **Playlists Hub**, and `NeonPulseLoader` animation |
 | 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
 | ⚡ **Fast Smart Discovery** | 1-based progressive API calls (`10 → 20` songs + infinite scroll), **Playlist + Suggestions fallback** so every tab returns 10–20+ songs, per-query disk cache, and real byte-level `%` progress |
 | ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, plus permanent `.mp3` + cover thumbnail + lyrics storage |
@@ -45,7 +45,7 @@
   - **Downloaded (`Completed`)**: Local cover art (`Image.file`), saved **Lyrics** viewer, file sizes, Play Offline, Share, and Delete.
 - **Permanent Storage & Update-Safe Installs**: Audio, cover art, and lyrics live in permanent `MusicDownloads/` storage, and `release_cli.sh` uses in-place `devicectl` / `adb install -r` upgrades so installing a new release **never wipes existing downloads**. Deleting a track from Offline Vault cleanly removes it from Disk, Catalog, Queue, Favorites, and Search state.
 - **Byte-Resumable Stop & Resume (`Range: bytes=...`)**: Downloads stream into `.mp3.part` files; pausing/stopping auto-download preserves downloaded bytes on disk so resuming continues from the exact saved percentage (e.g. `64% → 100%`) without wasting mobile data.
-- **Zero Re-Downloads & API Load Reduction**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`), skipping redundant downloads and `getSongById` calls.
+- **Zero Re-Downloads, Backfill & Hydration**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`). `DownloadService.repairMissingOfflineAssets` automatically backfills missing cover thumbnails (`thumbs/*.jpg` across fallback resolutions) and metadata for legacy `.mp3` files.
 - **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.
 
 ### 4. Pro Audio Player, Auto Synced Lyrics, Ear Care & Call Handling
@@ -105,7 +105,8 @@ lib/
 └── widgets/
     ├── audio_output_sheet.dart       # Multi-device output switcher & volume slider
     ├── neon_pulse_loader.dart        # Custom waveform Neon Pulse loading animation
-    ├── playlists_hub_view.dart       # 2-column visual playlist & artist grid
+    ├── playlists_hub_view.dart       # 2-column portrait / 3-column landscape playlists grid
+    ├── smart_marquee_text.dart       # Single-line static text + marquee only on overflow
     ├── song_artwork.dart             # Offline-first local thumbnail / CachedNetworkImage
     ├── song_tile.dart                # Numbered neon track card with progress & actions
     └── synced_lyrics_sheet.dart      # Live karaoke LRC viewer (Hinglish/Hindi/English)

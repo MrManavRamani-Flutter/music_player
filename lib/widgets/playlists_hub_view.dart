@@ -23,9 +23,12 @@ class _PlaylistsHubViewState extends State<PlaylistsHubView> {
   Widget build(BuildContext context) {
     final normalizedFilter = _filter.trim().toLowerCase();
     final activeLower = widget.activeQuery.trim().toLowerCase();
+    final size = MediaQuery.sizeOf(context);
+    final isLandscape = size.width > size.height;
+    final cols = size.width >= 900 ? 4 : (isLandscape ? 3 : 2);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 168),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, isLandscape ? 88 : 168),
       children: [
         // Filter playlists without horizontal scrolling
         TextField(
@@ -91,11 +94,11 @@ class _PlaylistsHubViewState extends State<PlaylistsHubView> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: filteredItems.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
                   mainAxisSpacing: 10,
                   crossAxisSpacing: 10,
-                  childAspectRatio: 2.05,
+                  childAspectRatio: isLandscape ? 2.2 : 2.05,
                 ),
                 itemBuilder: (ctx, idx) {
                   final item = filteredItems[idx];

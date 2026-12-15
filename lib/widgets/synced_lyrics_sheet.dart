@@ -323,3 +323,4 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
     );
   }
 }
+

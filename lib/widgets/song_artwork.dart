@@ -56,10 +56,16 @@ class SongArtwork extends StatelessWidget {
     return Container(
       width: width,
       height: height,
-      color: Colors.grey[850],
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF2D124D), Color(0xFF160B29)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
       child: Icon(
         Icons.music_note_rounded,
-        color: Colors.white54,
+        color: Colors.white60,
         size: iconSize,
       ),
     );

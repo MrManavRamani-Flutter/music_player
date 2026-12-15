@@ -33,6 +33,16 @@ This document records every technical issue encountered in this repository along
 
 ### Issue C: `Context access might be invalid: IOS_P12_BASE64` (Warning)
 - **Root Cause**: The GitHub Actions IDE linter warns whenever `secrets.*` is referenced in a workflow for secrets that are not configured in GitHub Repository Settings.
+
+### Issue D: GitHub Actions Android APK & iOS IPA Build Failures
+- **Root Causes**:
+  1. `android/gradle.properties` requested `-Xmx8G -XX:MaxMetaspaceSize=4G`, exceeding the **7 GB** RAM on `ubuntu-latest` runners during R8 release builds.
+  2. `android/.gitignore` excluded `gradlew` and `gradle-wrapper.jar`, and `gradle-8.12-all.zip` added unnecessary CI download overhead.
+  3. `ios/Podfile` left `platform :ios, '15.0'` commented out while `project.pbxproj` targeted `15.0`, and `release.yml` didn't pin `flutter-version: '3.50.1'` or run `pod install --repo-update`.
+- **Solution**:
+  - Updated `android/gradle.properties` to `-Xmx3G -XX:MaxMetaspaceSize=1G -Dfile.encoding=UTF-8` with Flutter `builtInKotlin`/`newDsl` flags committed.
+  - Switched `gradle-wrapper.properties` to `gradle-8.12-bin.zip` and tracked `gradlew` + `gradle-wrapper.jar`.
+  - Enabled `platform :ios, '15.0'` in `ios/Podfile` and updated `.github/workflows/release.yml` to use Java 21, Flutter `3.50.1`, `GRADLE_OPTS="-Dorg.gradle.daemon=false -Xmx3G"`, and explicit `pod install --repo-update`.
 - **Solution**: Keep the default workflow secret-free for sideloadable `.ipa` builds (`flutter build ios --release --no-codesign`). If paid Ad-Hoc signing is added later, first create `IOS_P12_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, and `APPLE_TEAM_ID` in **GitHub → Settings → Secrets and variables → Actions**.
 
 ---
@@ -134,6 +144,7 @@ This document records every technical issue encountered in this repository along
 - Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
 - Auto-fetched time-synced LRC karaoke lyrics (`LyricsService` via `LRCLIB` + `translator`) with instant **Original / Hinglish / Hindi / English** language switching and tap-to-seek (`SyncedLyricsSheet`).
 - **Ear Care & Soft Sound Mode**: Soft gain profile (`0.78`), 840ms smooth fade-in on play/resume, automatic Bluetooth/wired headphone safe volume cap (`45%–100%` in Settings), and Android hardware EQ high-frequency softening (`>= 3.5 kHz` at `-4 dB`).
+- **Responsive Landscape UI & Auto-Hide Side Nav Pill**: 2-pane split layouts in `HomeScreen`, `DownloadsBody`, and `PlayerScreen` for rotated/landscape screens, compact bottom dock row, automatic scroll-triggered collapse of the Bottom Nav into a tappable right-edge Side Floating Pill, `SmartMarqueeText` (no short-title looping), and `DownloadService.repairMissingOfflineAssets` thumbnail/metadata backfill.
 - Post-startup & just-in-time `PermissionService`.
 - Local CLI (`scripts/release_cli.sh`) & GitHub Actions workflow (`.github/workflows/release.yml`).
 

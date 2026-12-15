@@ -82,10 +82,18 @@ class FavoritesBody extends StatelessWidget {
       );
     }
 
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            isLandscape ? 2 : 8,
+            16,
+            isLandscape ? 2 : 4,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -119,7 +127,12 @@ class FavoritesBody extends StatelessWidget {
         ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 168),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              6,
+              16,
+              isLandscape ? 88 : 168,
+            ),
             itemCount: favs.length,
             itemBuilder: (ctx, i) {
               final s = favs[i];

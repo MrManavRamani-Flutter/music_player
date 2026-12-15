@@ -50,6 +50,10 @@ class FriendMusicApp extends StatelessWidget {
               search.clearOfflineStateForSong(deleted);
               unawaited(p.onOfflineSongDeleted(deleted));
             };
+            library.onCatalogUpdated = () {
+              search.rehydrateOffline();
+              p.syncQueueMetadataFromLibrary();
+            };
             return p;
           },
         ),

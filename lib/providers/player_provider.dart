@@ -220,6 +220,24 @@ class PlayerProvider extends ChangeNotifier {
     _library = library;
   }
 
+  /// Syncs active queue & current song thumbnails/metadata whenever offline
+  /// catalog assets are downloaded or repaired in the background.
+  void syncQueueMetadataFromLibrary() {
+    if (_library == null || _queue.isEmpty) return;
+    bool changed = false;
+    for (var i = 0; i < _queue.length; i++) {
+      final refreshed = _library!.resolveOffline(_queue[i]);
+      if (refreshed.localImagePath != _queue[i].localImagePath ||
+          refreshed.primaryArtists != _queue[i].primaryArtists ||
+          refreshed.albumName != _queue[i].albumName ||
+          refreshed.lyrics != _queue[i].lyrics) {
+        _queue[i] = refreshed;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
   MediaItem _buildMediaItem(Song song) {
     Uri? artUri;
     final localThumb = song.localImagePath;

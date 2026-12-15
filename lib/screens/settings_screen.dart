@@ -40,21 +40,26 @@ class SettingsScreen extends StatelessWidget {
             colors: theme.backgroundGradient,
           ),
         ),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            _sectionHeader(Icons.palette_rounded, 'CONCERT THEME PRESETS', theme),
-            const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: AppThemePreset.values.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 2.1,
-              ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [
+                _sectionHeader(Icons.palette_rounded, 'CONCERT THEME PRESETS', theme),
+                const SizedBox(height: 10),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: AppThemePreset.values.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount:
+                        MediaQuery.sizeOf(context).width >= 600 ? 4 : 2,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio:
+                        MediaQuery.sizeOf(context).width >= 600 ? 1.85 : 2.1,
+                  ),
               itemBuilder: (ctx, i) {
                 final p = AppThemePreset.values[i];
                 final selected = theme.preset == p;
@@ -386,7 +391,9 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

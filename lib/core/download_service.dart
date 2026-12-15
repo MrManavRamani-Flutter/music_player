@@ -198,8 +198,24 @@ class DownloadService {
   }
 
   /// Downloads cover thumbnail permanently to `thumbs/<id>.jpg`.
-  static Future<String?> downloadThumbnail(String? imageUrl, String key) async {
-    if (imageUrl == null || imageUrl.trim().isEmpty) return null;
+  /// Tries [imageUrl] first, then any URLs in [fallbackImages] (highest quality first).
+  static Future<String?> downloadThumbnail(
+    String? imageUrl,
+    String key, {
+    List<ImageInfo> fallbackImages = const [],
+  }) async {
+    final candidates = <String>[];
+    if (imageUrl != null && imageUrl.trim().isNotEmpty) {
+      candidates.add(imageUrl.trim());
+    }
+    for (final img in fallbackImages.reversed) {
+      final u = img.url.trim();
+      if (u.isNotEmpty && !candidates.contains(u)) {
+        candidates.add(u);
+      }
+    }
+    if (candidates.isEmpty) return null;
+
     try {
       final thumbsDir = await _getThumbsDirectory();
       final safeKey = sanitizeFileName(key);
@@ -208,12 +224,155 @@ class DownloadService {
       if (await file.exists() && await file.length() > 256) {
         return savePath;
       }
-      await _dio.download(imageUrl, savePath);
-      if (await file.exists() && await file.length() > 256) {
-        return savePath;
+      for (final url in candidates) {
+        try {
+          await _dio.download(url, savePath);
+          if (await file.exists() && await file.length() > 256) {
+            return savePath;
+          }
+        } catch (_) {
+          // Try next resolution candidate
+        }
       }
     } catch (e) {
       debugPrint('Thumbnail download skipped: $e');
+    }
+    return null;
+  }
+
+  static bool _needsThumbnail(Song s) =>
+      s.localImagePath == null ||
+      s.localImagePath!.isEmpty ||
+      !File(s.localImagePath!).existsSync() ||
+      File(s.localImagePath!).lengthSync() <= 256;
+
+  static bool _isLegacyMetadata(Song s) =>
+      s.images.isEmpty ||
+      s.primaryArtists == 'Downloaded Track' ||
+      s.id.startsWith('/') ||
+      s.id.toLowerCase().endsWith('.mp3');
+
+  /// Backfills missing cover thumbnails (`thumbs/*.jpg`) and recovers metadata/lyrics
+  /// for already-downloaded or legacy `.mp3` files so every offline track shows artwork.
+  static Future<List<Song>?> repairMissingOfflineAssets(
+    List<Song> currentCatalog,
+  ) async {
+    bool anyUpdated = false;
+    final updated = List<Song>.from(currentCatalog);
+
+    for (var i = 0; i < updated.length; i++) {
+      var s = updated[i];
+      if (!_needsThumbnail(s) && !_isLegacyMetadata(s)) continue;
+
+      Song source = s;
+
+      // Recover real metadata + image URLs when missing (e.g. legacy `.mp3` files)
+      if (source.images.isEmpty || _isLegacyMetadata(source)) {
+        try {
+          if (source.id.isNotEmpty &&
+              !source.id.contains('/') &&
+              !source.id.toLowerCase().endsWith('.mp3')) {
+            final byId = await ApiService.instance.getSongById(source.id);
+            final rawData = byId.value?['data'];
+            Map<String, dynamic>? map;
+            if (rawData is List && rawData.isNotEmpty && rawData.first is Map) {
+              map = Map<String, dynamic>.from(rawData.first as Map);
+            } else if (rawData is Map) {
+              map = Map<String, dynamic>.from(rawData);
+            }
+            if (map != null) {
+              final fetched = Song.fromJson(map);
+              source = source.copyWith(
+                id: fetched.id.isNotEmpty ? fetched.id : source.id,
+                images: fetched.images.isNotEmpty ? fetched.images : source.images,
+                primaryArtists: fetched.primaryArtists ?? source.primaryArtists,
+                singers: fetched.singers ?? source.singers,
+                albumName: fetched.albumName ?? source.albumName,
+                duration: fetched.duration ?? source.duration,
+                language: fetched.language ?? source.language,
+                releaseYear: fetched.releaseYear ?? source.releaseYear,
+                hasLyrics: source.hasLyrics || fetched.hasLyrics,
+              );
+              anyUpdated = true;
+            }
+          }
+
+          if (source.images.isEmpty) {
+            final cleanQuery = source.name
+                .replaceAll('_', ' ')
+                .replaceAll(RegExp(r'\s+'), ' ')
+                .trim();
+            if (cleanQuery.length >= 2 &&
+                cleanQuery.toLowerCase() != 'unknown') {
+              final searchRes = await ApiService.instance.searchSongs(
+                cleanQuery,
+                page: 1,
+                limit: 3,
+              );
+              final rawData = searchRes.value?['data'];
+              final list = rawData is Map
+                  ? (rawData['results'] as List? ?? const [])
+                  : (rawData is List ? rawData : const []);
+              if (list.isNotEmpty && list.first is Map) {
+                final fetched = Song.fromJson(
+                  Map<String, dynamic>.from(list.first as Map),
+                );
+                source = source.copyWith(
+                  id: (source.id.contains('/') || source.id.isEmpty) &&
+                          fetched.id.isNotEmpty
+                      ? fetched.id
+                      : source.id,
+                  images: fetched.images.isNotEmpty
+                      ? fetched.images
+                      : source.images,
+                  primaryArtists:
+                      (source.primaryArtists == 'Downloaded Track' ||
+                              source.primaryArtists == null)
+                          ? fetched.primaryArtists
+                          : source.primaryArtists,
+                  singers: source.singers ?? fetched.singers,
+                  albumName: source.albumName ?? fetched.albumName,
+                  duration: source.duration ?? fetched.duration,
+                  language: source.language ?? fetched.language,
+                  releaseYear: source.releaseYear ?? fetched.releaseYear,
+                  hasLyrics: source.hasLyrics || fetched.hasLyrics,
+                );
+                anyUpdated = true;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (_needsThumbnail(source)) {
+        final key = (source.id.isNotEmpty && !source.id.contains('/'))
+            ? source.id
+            : source.name;
+        final thumbPath = await downloadThumbnail(
+          source.bestImage,
+          key,
+          fallbackImages: source.images,
+        );
+        if (thumbPath != null && thumbPath.isNotEmpty) {
+          source = source.copyWith(localImagePath: thumbPath);
+          anyUpdated = true;
+        }
+      }
+
+      if (source.lyrics == null || source.lyrics!.isEmpty) {
+        final lyr = await LyricsService.instance.resolveLyricsForSong(source);
+        if (lyr != null && lyr.isNotEmpty) {
+          source = source.copyWith(lyrics: lyr, hasLyrics: true);
+          anyUpdated = true;
+        }
+      }
+
+      updated[i] = source;
+    }
+
+    if (anyUpdated) {
+      await saveOfflineCatalog(updated);
+      return updated;
     }
     return null;
   }
@@ -380,13 +539,19 @@ class DownloadService {
       if ((existing.localImagePath == null ||
               existing.localImagePath!.isEmpty ||
               !File(existing.localImagePath!).existsSync()) &&
-          (song.bestImage ?? existing.bestImage) != null) {
+          ((song.bestImage ?? existing.bestImage) != null ||
+              song.images.isNotEmpty ||
+              existing.images.isNotEmpty)) {
         final thumb = await downloadThumbnail(
           song.bestImage ?? existing.bestImage,
           existing.id.isNotEmpty ? existing.id : existing.name,
+          fallbackImages: song.images.isNotEmpty ? song.images : existing.images,
         );
         if (thumb != null) {
-          existing = existing.copyWith(localImagePath: thumb);
+          existing = existing.copyWith(
+            localImagePath: thumb,
+            images: existing.images.isNotEmpty ? existing.images : song.images,
+          );
           changed = true;
         }
       }
@@ -430,6 +595,7 @@ class DownloadService {
       final thumbFuture = downloadThumbnail(
         song.bestImage,
         song.id.isNotEmpty ? song.id : safeName,
+        fallbackImages: song.images,
       );
       final lyricsFuture = LyricsService.instance.resolveLyricsForSong(song);
 

@@ -42,6 +42,12 @@ class SearchProvider extends ChangeNotifier {
   List<Song> _hydrate(List<Song> list) =>
       onHydrateSong == null ? list : list.map(onHydrateSong!).toList();
 
+  void rehydrateOffline() {
+    if (songs.isEmpty || onHydrateSong == null) return;
+    songs = _hydrate(songs);
+    notifyListeners();
+  }
+
   Timer? _debounce;
   CancelToken? _cancelToken;
 
