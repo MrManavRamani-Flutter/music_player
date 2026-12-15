@@ -87,13 +87,36 @@ class _DownloadsBodyState extends State<DownloadsBody> {
   }
 
   Future<void> _deleteSong(Song song) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A102B),
+        title: const Text('Delete Downloaded Song?'),
+        content: Text(
+          'This will permanently remove "${song.name}" from Offline Vault, Favorites, and active Queue.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final deleted = await context.read<LibraryProvider>().deleteDownloadedSong(
       song,
     );
     if (!mounted) return;
     if (deleted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Deleted "${song.name}"')),
+        SnackBar(content: Text('Deleted "${song.name}" everywhere')),
       );
     }
   }

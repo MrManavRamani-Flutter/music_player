@@ -127,3 +127,4 @@ class ThemeProvider extends ChangeNotifier {
     unawaited(sp.setString(_qualityKey, pref.name));
   }
 }
+

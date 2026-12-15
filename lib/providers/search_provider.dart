@@ -331,6 +331,24 @@ class SearchProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearOfflineStateForSong(Song deleted) {
+    final delName = deleted.name.trim().toLowerCase();
+    bool changed = false;
+    for (var i = 0; i < songs.length; i++) {
+      final s = songs[i];
+      if ((deleted.id.isNotEmpty && s.id == deleted.id) ||
+          (deleted.localPath != null && s.localPath == deleted.localPath) ||
+          s.name.trim().toLowerCase() == delName) {
+        final j = s.toJson();
+        j['localPath'] = null;
+        j['localImagePath'] = null;
+        songs[i] = Song.fromJson(j);
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
   /// Forces a live API refresh (bypasses memory & disk cache).
   Future<void> refresh() async {
     final target = query.trim().isNotEmpty ? query.trim() : 'trending';

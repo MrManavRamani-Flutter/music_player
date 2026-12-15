@@ -14,10 +14,10 @@ Usage:
   ./scripts/release_cli.sh [command]
 
 Commands:
-  ios        Build iOS Release and direct-install on connected iPhone
-  android    Build Android Release APK (dist/FriendMusic-Android.apk) & install if connected
+  ios        Build iOS Release and in-place install on connected iPhone (preserves downloaded songs)
+  android    Build Android Release APK (dist/FriendMusic-Android.apk) & in-place install if connected
   ipa        Export sideloadable iOS IPA (dist/FriendMusic-iOS-sideload.ipa) without App Store
-  all        Run checks, export APK + IPA to dist/, and direct-install on connected devices
+  all        Run checks, export APK + IPA to dist/, and in-place install on connected devices
   --help     Show this help message
 
 If run with no arguments, an interactive menu is displayed.
@@ -47,9 +47,13 @@ for d in devs:
   flutter build ios --release
 
   if [[ -n "$ios_id" ]]; then
-    echo "📲 Installing directly on iPhone ($ios_id)..."
-    flutter install -d "$ios_id"
-    echo "✅ Installed directly on iPhone ($ios_id)!"
+    echo "📲 Installing in-place on iPhone ($ios_id) — preserving offline songs & data..."
+    if xcrun devicectl device install app --device "$ios_id" build/ios/iphoneos/Runner.app; then
+      echo "✅ Updated in-place on iPhone ($ios_id)! Existing downloads preserved."
+    else
+      echo "⚠️  devicectl failed, falling back to flutter install..."
+      flutter install -d "$ios_id"
+    fi
   else
     echo "⚠️  No physical iPhone connected via USB/Wi-Fi. Build completed at build/ios/iphoneos/Runner.app."
   fi
@@ -73,9 +77,13 @@ for d in devs:
 " || true)
 
   if [[ -n "$android_id" ]]; then
-    echo "📲 Installing APK on Android device ($android_id)..."
-    flutter install -d "$android_id"
-    echo "✅ Installed on Android ($android_id)!"
+    echo "📲 Installing in-place on Android device ($android_id) — preserving offline songs..."
+    if command -v adb >/dev/null 2>&1; then
+      adb -s "$android_id" install -r "$DIST_DIR/FriendMusic-Android.apk"
+      echo "✅ Updated in-place on Android ($android_id)! Existing downloads preserved."
+    else
+      flutter install -d "$android_id"
+    fi
   else
     echo "ℹ️  No Android device connected. Share $DIST_DIR/FriendMusic-Android.apk to install directly."
   fi
@@ -104,10 +112,10 @@ fi
 
 if [[ -z "$CMD" ]]; then
   echo "Friend Music Release CLI"
-  echo "1) Direct install Release on connected iPhone (ios)"
-  echo "2) Build & install Android Release APK (android)"
+  echo "1) Direct in-place install on connected iPhone (ios)"
+  echo "2) Build & in-place install Android APK (android)"
   echo "3) Export sideloadable iOS .ipa (ipa)"
-  echo "4) All (analyze + test + APK + IPA + direct install)"
+  echo "4) All (analyze + test + APK + IPA + in-place install)"
   read -r -p "Choose option [1-4]: " choice
   case "$choice" in
     1) CMD="ios" ;;
@@ -142,4 +150,3 @@ case "$CMD" in
     exit 1
     ;;
 esac
-

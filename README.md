@@ -43,6 +43,7 @@
 - **Separate Queues (`DownloadsBody`)**:
   - **Downloading (`Active`)**: Track-by-track progress bar, `%` readout, queued status, and individual cancel buttons.
   - **Downloaded (`Completed`)**: Local cover art (`Image.file`), saved **Lyrics** viewer, file sizes, Play Offline, Share, and Delete.
+- **Permanent Storage & Update-Safe Installs**: Audio, cover art, and lyrics live in permanent `MusicDownloads/` storage, and `release_cli.sh` uses in-place `devicectl` / `adb install -r` upgrades so installing a new release **never wipes existing downloads**. Deleting a track from Offline Vault cleanly removes it from Disk, Catalog, Queue, Favorites, and Search state.
 - **Stop & Resume Auto-Download**: Pause/Stop background trending sync from the Home banner, Offline Vault, or Settings—resuming picks up **only remaining tracks** from where you stopped.
 - **Zero Re-Downloads & API Load Reduction**: Downloaded songs automatically hydrate matching search/favorite/queue results (`localPath`, `localImagePath`, `lyrics`), skipping redundant downloads and `getSongById` calls.
 - **Priority Favorites (`FavoritesScreen`)**: Tracks played `2+` times or ❤️ starred are ranked by listen count; songs played `3+` times auto-download with cover art & lyrics.

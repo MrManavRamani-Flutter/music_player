@@ -255,10 +255,19 @@ class MusicRepository {
     return sp.getString(_lastQueryKey);
   }
 
+  Map<String, dynamic> _stripLocalPaths(Song s) {
+    final j = s.toJson();
+    j['localPath'] = null;
+    j['localImagePath'] = null;
+    return j;
+  }
+
   Future<void> cacheDefaultSongs(List<Song> songs) async {
     if (songs.isEmpty) return;
     final sp = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(songs.take(30).map((s) => s.toJson()).toList());
+    final encoded = jsonEncode(
+      songs.take(30).map(_stripLocalPaths).toList(),
+    );
     await sp.setString(_cachedSongsKey, encoded);
   }
 
@@ -284,7 +293,9 @@ class MusicRepository {
   Future<void> cacheSongsForQuery(String query, List<Song> songs) async {
     if (query.trim().isEmpty || songs.isEmpty) return;
     final sp = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(songs.take(30).map((s) => s.toJson()).toList());
+    final encoded = jsonEncode(
+      songs.take(30).map(_stripLocalPaths).toList(),
+    );
     await sp.setString(_queryKey(query), encoded);
   }
 

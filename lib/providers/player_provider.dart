@@ -462,6 +462,18 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> onOfflineSongDeleted(Song deleted) async {
+    final delName = deleted.name.trim().toLowerCase();
+    for (var i = _queue.length - 1; i >= 0; i--) {
+      final s = _queue[i];
+      if ((deleted.id.isNotEmpty && s.id == deleted.id) ||
+          (deleted.localPath != null && s.localPath == deleted.localPath) ||
+          s.name.trim().toLowerCase() == delName) {
+        await removeAt(i);
+      }
+    }
+  }
+
   Future<void> clearQueue() async {
     _userPausedManually = true;
     _pausedByCallInterruption = false;

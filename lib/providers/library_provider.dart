@@ -61,6 +61,7 @@ class LibraryProvider extends ChangeNotifier {
   final Map<String, double> _trendingTrackFractions = {};
 
   String? lastAutoDownloadedMessage;
+  void Function(Song deleted)? onSongDeletedEverywhere;
   bool _initialized = false;
 
   bool get initialized => _initialized;
@@ -374,14 +375,33 @@ class LibraryProvider extends ChangeNotifier {
   Future<bool> deleteDownloadedSong(Song song) async {
     final ok = await DownloadService.deleteOfflineSong(song);
     if (ok) {
-      await refreshDownloadedIndex();
-      if (song.id.isNotEmpty && _songsById.containsKey(song.id)) {
-        _songsById[song.id] = Song.fromJson(
-          _songsById[song.id]!.toJson()
-            ..['localPath'] = null
-            ..['localImagePath'] = null,
-        );
+      final targetNameKey =
+          DownloadService.sanitizeFileName(song.name).toLowerCase();
+
+      // Remove matching entries from Favorites, PlayCounts, and Library Store
+      final idsToRemove = <String>{};
+      if (song.id.isNotEmpty) idsToRemove.add(song.id);
+      if (song.localPath != null && song.localPath!.isNotEmpty) {
+        idsToRemove.add(song.localPath!);
       }
+      _songsById.forEach((id, s) {
+        if ((song.id.isNotEmpty && s.id == song.id) ||
+            (song.localPath != null && s.localPath == song.localPath) ||
+            DownloadService.sanitizeFileName(s.name).toLowerCase() ==
+                targetNameKey) {
+          idsToRemove.add(id);
+        }
+      });
+
+      for (final id in idsToRemove) {
+        _manualFavorites.remove(id);
+        _playCounts.remove(id);
+        _songsById.remove(id);
+      }
+
+      await refreshDownloadedIndex();
+      unawaited(_persist());
+      onSongDeletedEverywhere?.call(song);
       notifyListeners();
     }
     return ok;

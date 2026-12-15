@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -33,13 +34,17 @@ class FriendMusicApp extends StatelessWidget {
             return sp;
           },
         ),
-        ChangeNotifierProxyProvider2<LibraryProvider, ThemeProvider,
-            PlayerProvider>(
+        ChangeNotifierProxyProvider3<LibraryProvider, ThemeProvider,
+            SearchProvider, PlayerProvider>(
           create: (_) => PlayerProvider(),
-          update: (_, library, theme, player) {
+          update: (_, library, theme, search, player) {
             final p = player ?? PlayerProvider();
             p.attachLibrary(library);
             p.preferredQualityToken = theme.audioQuality.matchToken;
+            library.onSongDeletedEverywhere = (deleted) {
+              search.clearOfflineStateForSong(deleted);
+              unawaited(p.onOfflineSongDeleted(deleted));
+            };
             return p;
           },
         ),

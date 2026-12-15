@@ -79,9 +79,9 @@ This document records every technical issue encountered in this repository along
 - **Root Cause**: `Permission.storage` is always denied on Android 13+ (API 33+), even though app-specific external storage (`getExternalStorageDirectory()`) requires **no runtime storage permission**.
 - **Solution**: Save downloads to app-specific `MusicDownloads` via `getExternalStorageDirectory()` / `getApplicationDocumentsDirectory()` without blocking on `Permission.storage`.
 
-### Issue C: `flutter install -d <iphone>` fails if `.app` not built yet
-- **Root Cause**: `flutter install` requires `build/ios/iphoneos/Runner.app` to exist first.
-- **Solution**: Always run `flutter build ios --release` before `flutter install -d <device_id>` (automated inside `./scripts/release_cli.sh ios`).
+### Issue C: `flutter install -d <iphone>` uninstalls the app & wipes downloaded songs
+- **Root Cause**: `flutter install` runs an uninstall-then-install flow on iOS (`Uninstalling old version...`), which deletes the app's `Documents/MusicDownloads/` container on every release install.
+- **Solution**: Always install updates **in-place** using `xcrun devicectl device install app --device <udid> build/ios/iphoneos/Runner.app` on iOS and `adb -s <id> install -r <apk>` on Android (automated in `./scripts/release_cli.sh`), which preserves all downloaded songs, thumbnails, lyrics, favorites, and settings across updates.
 
 ### Issue D: App freezes on iOS `LaunchScreen` (`AVAudioSession NSOSStatusErrorDomain Code=-50`)
 - **Root Cause**:
