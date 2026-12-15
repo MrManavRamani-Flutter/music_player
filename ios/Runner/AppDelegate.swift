@@ -69,12 +69,8 @@ import UIKit
         try session.setActive(true)
         try session.overrideOutputAudioPort(.speaker)
       } else {
-        try session.setCategory(
-          .playback,
-          mode: .default,
-          options: [.allowBluetoothA2DP, .allowAirPlay]
-        )
-        try session.overrideOutputAudioPort(.none)
+        // .playback with empty options automatically routes to AirPods, Bluetooth A2DP & AirPlay
+        try session.setCategory(.playback, mode: .default, options: [])
         try session.setActive(true)
       }
     } catch {

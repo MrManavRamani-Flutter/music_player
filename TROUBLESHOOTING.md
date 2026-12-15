@@ -82,3 +82,12 @@ This document records every technical issue encountered in this repository along
 ### Issue C: `flutter install -d <iphone>` fails if `.app` not built yet
 - **Root Cause**: `flutter install` requires `build/ios/iphoneos/Runner.app` to exist first.
 - **Solution**: Always run `flutter build ios --release` before `flutter install -d <device_id>` (automated inside `./scripts/release_cli.sh ios`).
+
+### Issue D: App freezes on iOS `LaunchScreen` (`AVAudioSession NSOSStatusErrorDomain Code=-50`)
+- **Root Cause**:
+  1. Passing `.allowBluetoothA2DP` or `.allowAirPlay` with `AVAudioSession.Category.playback` throws `NSOSStatusErrorDomain Code=-50` (`paramErr`) on iOS (`.playback` already supports Bluetooth A2DP & AirPlay with `options: []`).
+  2. Calling `await session.configure(...)` / `await JustAudioBackground.init(...)` **before `runApp()`** in `main()` caused an unhandled exception / stall before Flutter could render any widget, freezing the app on `LaunchScreen.storyboard`.
+- **Solution**:
+  1. Keep `main()` strictly synchronous (`WidgetsFlutterBinding.ensureInitialized(); runApp(const FriendMusicApp());`).
+  2. Move `JustAudioBackground.init(...)`, `AudioSession.configure(const AudioSessionConfiguration.music())`, `AudioRouteService.init()`, and `LibraryProvider.init()` inside `SplashScreen` wrapped in `try/catch` + `.timeout(Duration(seconds: 2))`.
+  3. Use `try session.setCategory(.playback, mode: .default, options: [])` in `ios/Runner/AppDelegate.swift` for auto/Bluetooth mode.
