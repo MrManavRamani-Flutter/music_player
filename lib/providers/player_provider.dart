@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import '../core/api_service.dart';
+import '../core/audio_route_service.dart';
 import '../model/song.dart';
 import 'library_provider.dart';
 
@@ -32,9 +35,12 @@ class PlayerProvider extends ChangeNotifier {
   int get queueIndex => _index;
 
   StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<void>? _becomingNoisySub;
 
   PlayerProvider({LibraryProvider? library}) {
     _library = library;
+    unawaited(AudioRouteService.instance.init());
+    _initAudioSessionListeners();
     _playerStateSub = _player.playerStateStream.listen((state) async {
       if (state.processingState == ProcessingState.completed) {
         await _handleCompletion();
@@ -43,11 +49,38 @@ class PlayerProvider extends ChangeNotifier {
     });
   }
 
+  Future<void> _initAudioSessionListeners() async {
+    try {
+      final session = await AudioSession.instance;
+      _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
+        // Pause cleanly if AirPods / headphones are disconnected while playing
+        if (_player.playing) {
+          _player.pause();
+        }
+      });
+    } catch (_) {}
+  }
+
   void attachLibrary(LibraryProvider library) {
     _library = library;
   }
 
-  /// Replace the full queue and optionally start playing at [startIndex].
+  MediaItem _buildMediaItem(Song song) {
+    final artUrl = song.bestImage;
+    return MediaItem(
+      id: song.id.isNotEmpty ? song.id : song.name,
+      title: song.name,
+      artist: song.singers ?? song.primaryArtists ?? 'Friend Music',
+      album: song.albumName ?? 'Friend Music',
+      duration: song.duration != null
+          ? Duration(seconds: song.duration!)
+          : null,
+      artUri: (artUrl != null && artUrl.isNotEmpty)
+          ? Uri.tryParse(artUrl)
+          : null,
+    );
+  }
+
   Future<void> setQueue(
     List<Song> songs, {
     int startIndex = 0,
@@ -63,7 +96,6 @@ class PlayerProvider extends ChangeNotifier {
     if (play && _index != -1) await playAtIndex(_index);
   }
 
-  /// Add a song to the end of the queue.
   void enqueue(Song s, {bool playIfEmpty = false}) {
     _queue.add(s);
     notifyListeners();
@@ -72,7 +104,6 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
-  /// Remove a song from the queue at [idx].
   Future<void> removeAt(int idx) async {
     if (idx < 0 || idx >= _queue.length) return;
     final removingCurrent = idx == _index;
@@ -93,14 +124,13 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Insert and play immediately.
   Future<void> playNow(Song s) async {
     final insertAt = (_index >= 0) ? _index + 1 : 0;
     _queue.insert(insertAt, s);
     await playAtIndex(insertAt);
   }
 
-  /// Play song at given index (prefers offline local file if downloaded).
+  /// Play song at given index with background MediaItem metadata & offline-first support.
   Future<void> playAtIndex(int idx) async {
     if (idx < 0 || idx >= _queue.length) return;
 
@@ -112,16 +142,19 @@ class PlayerProvider extends ChangeNotifier {
     Song full = partial;
 
     try {
-      // 1. Offline-first: play local file immediately if available
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+
       final localPath = _library?.getLocalPathForSong(partial) ?? partial.localPath;
       if (localPath != null && localPath.isNotEmpty) {
-        await _player.setFilePath(localPath);
+        await _player.setAudioSource(
+          AudioSource.file(localPath, tag: _buildMediaItem(full)),
+        );
         await _player.play();
         unawaited(_library?.recordPlay(full));
         return;
       }
 
-      // 2. Fetch full details only if playable URL is missing
       if ((partial.bestAudio == null || partial.bestAudio!.isEmpty) &&
           (partial.url == null || partial.url!.isEmpty)) {
         final res = await ApiService.instance.getSongById(partial.id);
@@ -145,7 +178,9 @@ class PlayerProvider extends ChangeNotifier {
         throw Exception('No playable URL available');
       }
 
-      await _player.setUrl(url);
+      await _player.setAudioSource(
+        AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(full)),
+      );
       await _player.play();
       unawaited(_library?.recordPlay(full));
     } catch (e) {
@@ -159,7 +194,6 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
-  /// Play a Song object immediately (adds to queue if not present).
   Future<void> playSong(Song s) async {
     final idx = _queue.indexWhere((x) => x.id == s.id);
     if (idx != -1) {
@@ -374,6 +408,7 @@ class PlayerProvider extends ChangeNotifier {
   @override
   void dispose() {
     _playerStateSub?.cancel();
+    _becomingNoisySub?.cancel();
     _player.dispose();
     super.dispose();
   }

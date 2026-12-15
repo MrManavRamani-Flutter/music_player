@@ -7,9 +7,11 @@ import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/audio_route_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
+import '../widgets/audio_output_sheet.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -156,6 +158,23 @@ class _PlayerScreenState extends State<PlayerScreen>
         elevation: 0,
         leading: const BackButton(color: Colors.white),
         actions: [
+          ValueListenableBuilder<AudioRouteInfo>(
+            valueListenable: AudioRouteService.instance.routeNotifier,
+            builder: (_, route, _) => IconButton(
+              tooltip: 'Audio Output (${route.currentDevice})',
+              icon: Icon(
+                route.isBluetoothConnected
+                    ? Icons.bluetooth_audio_rounded
+                    : route.isHeadphonesConnected
+                    ? Icons.headphones_rounded
+                    : Icons.volume_up_rounded,
+                color: route.isBluetoothConnected
+                    ? Colors.lightBlueAccent
+                    : Colors.white70,
+              ),
+              onPressed: () => showAudioOutputSheet(context),
+            ),
+          ),
           if (current != null && !current.isLocal)
             IconButton(
               tooltip: 'Favorite',

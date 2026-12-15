@@ -19,7 +19,9 @@ A modern Flutter music streaming and offline download application built with Mat
 - **3-Play Auto-Download**: Automatically downloads any song for offline listening as soon as you play it **3 times** (if not already downloaded), with real per-song download percentage progress.
 - **Offline-First Playback**: Automatically plays from the local `.mp3` file when a song is already downloaded, eliminating buffering and saving mobile data.
 
-### 🎧 Audio Player & Queue Management
+### 🎧 Audio Player, Background Playback & Output Routing
+- **Background & Lock-Screen Playback**: Configured with `just_audio_background`, `audio_session`, and iOS `UIBackgroundModes` (`audio`) + Android foreground `MediaPlayback` service so music continues playing smoothly when the screen turns off, with full lock-screen & Control Center controls.
+- **Bluetooth / AirPods & Speaker Output Switcher**: Automatically routes audio to connected AirPods, Bluetooth earbuds, or wired headphones, and provides a dedicated **Audio Output** picker to switch between **Bluetooth / Auto**, **Phone Speaker**, or the native iOS AirPlay / Bluetooth device picker.
 - **Vinyl Turntable UI**: Animated rotating vinyl disc with album artwork, dynamic blurred backdrop, and an animated tonearm needle synced to playback state.
 - **Glassmorphic Track Info Card**: Displays song title, primary artists, and a scrolling marquee with album, singer, language, and release year metadata.
 - **Full Playback Controls**: Play/pause, seekable progress bar, previous/next track navigation, shuffle mode (preserving original queue order), and loop modes (`Off`, `Repeat One`, `Repeat All`).

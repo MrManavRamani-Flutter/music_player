@@ -4,10 +4,12 @@ import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/audio_route_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/search_provider.dart';
+import '../widgets/audio_output_sheet.dart';
 import '../widgets/category_chips.dart';
 import '../widgets/song_tile.dart';
 import 'download_screen.dart';
@@ -130,6 +132,23 @@ class _HomeScreenState extends State<HomeScreen> {
                           fontWeight: FontWeight.bold,
                           letterSpacing: 0.3,
                         ),
+                      ),
+                    ),
+                    ValueListenableBuilder<AudioRouteInfo>(
+                      valueListenable: AudioRouteService.instance.routeNotifier,
+                      builder: (_, route, _) => IconButton(
+                        tooltip: 'Audio Output (${route.currentDevice})',
+                        icon: Icon(
+                          route.isBluetoothConnected
+                              ? Icons.bluetooth_audio_rounded
+                              : route.isHeadphonesConnected
+                              ? Icons.headphones_rounded
+                              : Icons.volume_up_rounded,
+                          color: route.isBluetoothConnected
+                              ? Colors.lightBlueAccent
+                              : Colors.white,
+                        ),
+                        onPressed: () => showAudioOutputSheet(context),
                       ),
                     ),
                     IconButton(
