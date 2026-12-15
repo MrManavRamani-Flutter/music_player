@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.example.music_player"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

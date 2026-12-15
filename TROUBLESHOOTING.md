@@ -34,15 +34,17 @@ This document records every technical issue encountered in this repository along
 ### Issue C: `Context access might be invalid: IOS_P12_BASE64` (Warning)
 - **Root Cause**: The GitHub Actions IDE linter warns whenever `secrets.*` is referenced in a workflow for secrets that are not configured in GitHub Repository Settings.
 
-### Issue D: GitHub Actions Android APK (`Gradle 8.12.0 < 9.3.1`) & iOS IPA Build Failures
+### Issue D: GitHub Actions Android APK (`Gradle 8.12.0 < 9.3.1` & `compileSdk 37`) & iOS IPA Build Failures
 - **Root Causes**:
   1. Flutter `3.50.1` rejects Gradle `< 9.3.1` (`Your project's Gradle version (8.12.0) is lower than Flutter's minimum supported version of 9.3.1`) and recommends Gradle `9.5.0` + AGP `9.3.1` + KGP `2.4.20` (`Java 17+`).
-  2. `android/gradle.properties` requested `-Xmx8G -XX:MaxMetaspaceSize=4G`, exceeding the **7 GB** RAM on `ubuntu-latest` runners during R8 release builds.
-  3. `android/.gitignore` excluded `gradlew` and `gradle-wrapper.jar`, and `ios/Podfile` left `platform :ios, '15.0'` commented out.
+  2. `permission_handler_android` (`14.2.1`) requires **`compileSdk = 37`**, whereas `flutter.compileSdkVersion` evaluated to `36`, causing `:app:checkReleaseAarMetadata` to fail on Android release APK builds.
+  3. `android/gradle.properties` requested `-Xmx8G -XX:MaxMetaspaceSize=4G`, exceeding the **7 GB** RAM on `ubuntu-latest` runners during R8 release builds.
+  4. `android/.gitignore` excluded `gradlew` and `gradle-wrapper.jar`, and `ios/Podfile` left `platform :ios, '15.0'` commented out.
 - **Solution**:
+  - Set `compileSdk = 37` in `android/app/build.gradle.kts` (verified locally with `flutter build apk --release`: `app-release.apk`, `64.0MB`).
   - Upgraded `gradle-wrapper.properties` to `gradle-9.5.0-bin.zip`, `android/settings.gradle.kts` to AGP `9.3.1` + Kotlin `2.4.20`, and `android/app/build.gradle.kts` to `JavaVersion.VERSION_17` + `JvmTarget.JVM_17`.
   - Updated `android/gradle.properties` to `-Xmx3G -XX:MaxMetaspaceSize=1G -Dfile.encoding=UTF-8` with `builtInKotlin=false` / `newDsl=false`, and tracked `gradlew` + `gradle-wrapper.jar`.
-  - Enabled `platform :ios, '15.0'` in `ios/Podfile` and updated `.github/workflows/release.yml` to use Java 21, Flutter `3.50.1`, `GRADLE_OPTS="-Dorg.gradle.daemon=false -Xmx3G"`, and explicit `pod install --repo-update`.
+  - Enabled `platform :ios, '15.0'` in `ios/Podfile` and updated `.github/workflows/release.yml` to accept Android SDK licenses cleanly, use Java 21, Flutter `3.50.1`, `GRADLE_OPTS="-Dorg.gradle.daemon=false -Xmx3G"`, and explicit `pod install --repo-update`.
 - **Solution**: Keep the default workflow secret-free for sideloadable `.ipa` builds (`flutter build ios --release --no-codesign`). If paid Ad-Hoc signing is added later, first create `IOS_P12_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, and `APPLE_TEAM_ID` in **GitHub → Settings → Secrets and variables → Actions**.
 
 ---
