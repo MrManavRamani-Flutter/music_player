@@ -158,7 +158,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (activeIdx < 0 || activeIdx == _lastScrolledLyricIdx) return;
     _lastScrolledLyricIdx = activeIdx;
     if (!_lyricsScrollCtrl.hasClients) return;
-    final targetOffset = (activeIdx * 68.0 - 110.0).clamp(
+    final viewport = _lyricsScrollCtrl.position.viewportDimension;
+    final targetOffset = (activeIdx * 64.0 - viewport * 0.34).clamp(
       0.0,
       _lyricsScrollCtrl.position.maxScrollExtent,
     );
@@ -252,10 +253,13 @@ class _PlayerScreenState extends State<PlayerScreen>
       _ensureLyricsLoaded(current);
     }
 
+    final isLandscapeBar =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        toolbarHeight: 46,
+        toolbarHeight: isLandscapeBar ? 40 : 46,
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: const BackButton(color: Colors.white),
@@ -829,18 +833,379 @@ class _PlayerScreenState extends State<PlayerScreen>
   }) {
     final hasTimestamps = _lyricsLines.any((l) => l.timestamp != null);
 
+    final languageChips = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        LyricsLanguage.hinglish,
+        LyricsLanguage.english,
+        LyricsLanguage.hindi,
+        LyricsLanguage.original,
+      ].map((lang) {
+        final selected = _lyricsLang == lang;
+        return ChoiceChip(
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          label: Text(
+            lang.label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+            ),
+          ),
+          selected: selected,
+          selectedColor: theme.preset.primary.withValues(alpha: 0.42),
+          backgroundColor: Colors.white.withValues(alpha: 0.07),
+          side: BorderSide(
+            color: selected ? theme.preset.primary : Colors.white12,
+          ),
+          onSelected: (_) => _loadLyricsForLang(song, lang),
+        );
+      }).toList(),
+    );
+
+    final lyricsReader = _lyricsLoading
+        ? Center(
+            child: NeonPulseLoader(
+              size: isLandscape ? 54 : 64,
+              primaryColor: theme.preset.primary,
+              secondaryColor: theme.preset.secondary,
+              label: 'Generating ${_lyricsLang.label} lyrics...',
+              sublabel: 'Syncing timestamps with music',
+            ),
+          )
+        : _lyricsLines.isEmpty
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lyrics_outlined,
+                  size: 42,
+                  color: Colors.white38,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Lyrics not found for this track yet.',
+                  style: TextStyle(color: Colors.white70, fontSize: 13.5),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    _lyricsCacheByLang.clear();
+                    _loadLyricsForLang(song, _lyricsLang);
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Retry Lyrics'),
+                ),
+              ],
+            ),
+          )
+        : StreamBuilder<Duration>(
+            stream: provider.audio.positionStream,
+            builder: (_, snap) {
+              final pos = snap.data ?? provider.audio.position;
+              int activeIdx = -1;
+              if (hasTimestamps) {
+                for (var i = 0; i < _lyricsLines.length; i++) {
+                  final ts = _lyricsLines[i].timestamp;
+                  if (ts != null && pos >= ts) {
+                    activeIdx = i;
+                  }
+                }
+                if (activeIdx >= 0) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _scrollLyricToCenter(activeIdx);
+                  });
+                }
+              }
+
+              double fillRatio = 1.0;
+              if (hasTimestamps && activeIdx >= 0) {
+                final startMs =
+                    _lyricsLines[activeIdx].timestamp?.inMilliseconds ?? 0;
+                int endMs = startMs + 3800;
+                for (var j = activeIdx + 1; j < _lyricsLines.length; j++) {
+                  final nextTs = _lyricsLines[j].timestamp;
+                  if (nextTs != null) {
+                    endMs = nextTs.inMilliseconds;
+                    break;
+                  }
+                }
+                final span = (endMs - startMs).clamp(600, 15000);
+                fillRatio = ((pos.inMilliseconds - startMs) / span)
+                    .clamp(0.04, 1.0);
+              }
+
+              return ListView.builder(
+                controller: _lyricsScrollCtrl,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isLandscape ? 8 : 6,
+                  vertical: isLandscape ? 12 : 18,
+                ),
+                itemCount: _lyricsLines.length,
+                itemBuilder: (ctx, i) {
+                  final line = _lyricsLines[i];
+                  final isActive = i == activeIdx;
+                  final isPast = activeIdx >= 0 && i < activeIdx;
+
+                  return GestureDetector(
+                    onTap: line.timestamp != null
+                        ? () => provider.seek(line.timestamp!)
+                        : null,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      margin: const EdgeInsets.symmetric(vertical: 3.5),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: isActive ? 10 : 7,
+                      ),
+                      decoration: isActive
+                          ? BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  theme.preset.secondary.withValues(
+                                    alpha: 0.34,
+                                  ),
+                                  theme.preset.primary.withValues(alpha: 0.2),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: theme.preset.primary.withValues(
+                                  alpha: 0.65,
+                                ),
+                              ),
+                            )
+                          : null,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (isActive) ...[
+                            const Icon(
+                              Icons.equalizer_rounded,
+                              size: 16,
+                              color: Colors.amberAccent,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: isActive
+                                ? ShaderMask(
+                                    blendMode: BlendMode.srcIn,
+                                    shaderCallback: (bounds) => LinearGradient(
+                                      colors: [
+                                        Colors.amberAccent,
+                                        theme.preset.primary,
+                                        Colors.white54,
+                                      ],
+                                      stops: [
+                                        (fillRatio * 0.85).clamp(0.0, 1.0),
+                                        fillRatio.clamp(0.0, 1.0),
+                                        (fillRatio + 0.06).clamp(0.0, 1.0),
+                                      ],
+                                    ).createShader(bounds),
+                                    child: Text(
+                                      line.text,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: isLandscape ? 16.5 : 18,
+                                        height: 1.35,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : Text(
+                                    line.text,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: isLandscape ? 14 : 15,
+                                      height: 1.4,
+                                      fontWeight: FontWeight.w500,
+                                      color: isPast
+                                          ? Colors.white38
+                                          : Colors.white70,
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          );
+
+    if (isLandscape) {
+      // Modern 2-Column Landscape Lyrics Studio:
+      // Left: Track Info + Language Pills + Controls | Right: Full-Height Karaoke Reader
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 4,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.07),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    child: Center(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: SongArtwork(
+                                    song: song,
+                                    width: 52,
+                                    height: 52,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        song.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        song.singers ??
+                                            song.primaryArtists ??
+                                            'Now Playing',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: Colors.white60,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Back to Vinyl Player',
+                                  onPressed: _toggleLyricsPage,
+                                  icon: Icon(
+                                    Icons.album_rounded,
+                                    size: 20,
+                                    color: theme.preset.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            languageChips,
+                            const SizedBox(height: 8),
+                            _ProgressBar(
+                              audio: provider.audio,
+                              onSeek: (pos) => provider.seek(pos),
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.skip_previous_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                  onPressed: provider.loading ? null : _onPrev,
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    provider.audio.playing
+                                        ? Icons.pause_circle_filled_rounded
+                                        : Icons.play_circle_filled_rounded,
+                                    color: theme.preset.primary,
+                                    size: 40,
+                                  ),
+                                  onPressed: () => provider.togglePlay(),
+                                ),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.skip_next_rounded,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                  onPressed: provider.loading ? null : _onNext,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 6,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.1),
+                      ),
+                    ),
+                    child: lyricsReader,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Portrait Karaoke Lyrics View
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        isLandscape ? 18 : 16,
-        4,
-        isLandscape ? 18 : 16,
-        8,
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Column(
         children: [
-          // Slim Lyrics Header: Artwork + Song Name (...) + Language Switcher
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(14),
@@ -852,7 +1217,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: SongArtwork(song: song, width: 34, height: 34),
+                      child: SongArtwork(song: song, width: 32, height: 32),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -864,7 +1229,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                             ),
@@ -884,7 +1249,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 28),
+                        minimumSize: const Size(0, 26),
                       ),
                       onPressed: _toggleLyricsPage,
                       icon: const Icon(
@@ -900,245 +1265,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                   ],
                 ),
                 const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      LyricsLanguage.hinglish,
-                      LyricsLanguage.english,
-                      LyricsLanguage.hindi,
-                      LyricsLanguage.original,
-                    ].map((lang) {
-                      final selected = _lyricsLang == lang;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          visualDensity: VisualDensity.compact,
-                          label: Text(
-                            lang.label,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: selected
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                          selected: selected,
-                          selectedColor: theme.preset.primary.withValues(
-                            alpha: 0.42,
-                          ),
-                          backgroundColor: Colors.white.withValues(alpha: 0.07),
-                          side: BorderSide(
-                            color: selected
-                                ? theme.preset.primary
-                                : Colors.white12,
-                          ),
-                          onSelected: (_) => _loadLyricsForLang(song, lang),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
+                languageChips,
               ],
             ),
           ),
-          const SizedBox(height: 8),
-
-          // Live Fill-as-it-Plays Synced Karaoke Reader
-          Expanded(
-            child: _lyricsLoading
-                ? Center(
-                    child: NeonPulseLoader(
-                      size: 64,
-                      primaryColor: theme.preset.primary,
-                      secondaryColor: theme.preset.secondary,
-                      label: 'Generating ${_lyricsLang.label} lyrics...',
-                      sublabel: 'Syncing timestamps with music',
-                    ),
-                  )
-                : _lyricsLines.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          Icons.lyrics_outlined,
-                          size: 46,
-                          color: Colors.white38,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Lyrics not found for this track yet.',
-                          style: TextStyle(color: Colors.white70, fontSize: 14),
-                        ),
-                        const SizedBox(height: 10),
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            _lyricsCacheByLang.clear();
-                            _loadLyricsForLang(song, _lyricsLang);
-                          },
-                          icon: const Icon(Icons.refresh_rounded, size: 17),
-                          label: const Text('Retry Lyrics'),
-                        ),
-                      ],
-                    ),
-                  )
-                : StreamBuilder<Duration>(
-                    stream: provider.audio.positionStream,
-                    builder: (_, snap) {
-                      final pos = snap.data ?? provider.audio.position;
-                      int activeIdx = -1;
-                      if (hasTimestamps) {
-                        for (var i = 0; i < _lyricsLines.length; i++) {
-                          final ts = _lyricsLines[i].timestamp;
-                          if (ts != null && pos >= ts) {
-                            activeIdx = i;
-                          }
-                        }
-                        if (activeIdx >= 0) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _scrollLyricToCenter(activeIdx);
-                          });
-                        }
-                      }
-
-                      // Compute smooth fill progress (0.0 -> 1.0) across active line duration
-                      double fillRatio = 1.0;
-                      if (hasTimestamps && activeIdx >= 0) {
-                        final startMs =
-                            _lyricsLines[activeIdx].timestamp?.inMilliseconds ??
-                            0;
-                        int endMs = startMs + 3800;
-                        for (
-                          var j = activeIdx + 1;
-                          j < _lyricsLines.length;
-                          j++
-                        ) {
-                          final nextTs = _lyricsLines[j].timestamp;
-                          if (nextTs != null) {
-                            endMs = nextTs.inMilliseconds;
-                            break;
-                          }
-                        }
-                        final span = (endMs - startMs).clamp(600, 15000);
-                        fillRatio = ((pos.inMilliseconds - startMs) / span)
-                            .clamp(0.04, 1.0);
-                      }
-
-                      return ListView.builder(
-                        controller: _lyricsScrollCtrl,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 20,
-                        ),
-                        itemCount: _lyricsLines.length,
-                        itemBuilder: (ctx, i) {
-                          final line = _lyricsLines[i];
-                          final isActive = i == activeIdx;
-                          final isPast = activeIdx >= 0 && i < activeIdx;
-
-                          return GestureDetector(
-                            onTap: line.timestamp != null
-                                ? () => provider.seek(line.timestamp!)
-                                : null,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 220),
-                              margin: const EdgeInsets.symmetric(vertical: 4),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: isActive ? 12 : 8,
-                              ),
-                              decoration: isActive
-                                  ? BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          theme.preset.secondary.withValues(
-                                            alpha: 0.34,
-                                          ),
-                                          theme.preset.primary.withValues(
-                                            alpha: 0.2,
-                                          ),
-                                        ],
-                                      ),
-                                      borderRadius: BorderRadius.circular(14),
-                                      border: Border.all(
-                                        color: theme.preset.primary.withValues(
-                                          alpha: 0.65,
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  if (isActive) ...[
-                                    Icon(
-                                      Icons.equalizer_rounded,
-                                      size: 17,
-                                      color: Colors.amberAccent,
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  Expanded(
-                                    child: isActive
-                                        ? ShaderMask(
-                                            blendMode: BlendMode.srcIn,
-                                            shaderCallback: (bounds) =>
-                                                LinearGradient(
-                                                  colors: [
-                                                    Colors.amberAccent,
-                                                    theme.preset.primary,
-                                                    Colors.white54,
-                                                  ],
-                                                  stops: [
-                                                    (fillRatio * 0.85).clamp(
-                                                      0.0,
-                                                      1.0,
-                                                    ),
-                                                    fillRatio.clamp(0.0, 1.0),
-                                                    (fillRatio + 0.06).clamp(
-                                                      0.0,
-                                                      1.0,
-                                                    ),
-                                                  ],
-                                                ).createShader(bounds),
-                                            child: Text(
-                                              line.text,
-                                              maxLines: 3,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 18,
-                                                height: 1.4,
-                                                fontWeight: FontWeight.w800,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                          )
-                                        : Text(
-                                            line.text,
-                                            maxLines: 3,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 15,
-                                              height: 1.45,
-                                              fontWeight: FontWeight.w500,
-                                              color: isPast
-                                                  ? Colors.white38
-                                                  : Colors.white70,
-                                            ),
-                                          ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-          ),
-
-          // Compact Mini Transport Controls while reading Live Lyrics
+          const SizedBox(height: 6),
+          Expanded(child: lyricsReader),
           Row(
             children: [
               Expanded(

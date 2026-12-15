@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final msg = library.lastAutoDownloadedMessage!;
       library.clearAutoDownloadMessage();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
         showAppSnackBar(
           context,
           msg,
