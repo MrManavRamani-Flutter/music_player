@@ -130,8 +130,10 @@ flutter run
 ```
 
 ### GitHub Actions Automated Releases (`.github/workflows/release.yml`)
-- Automatically builds **Android Release APK** (`FriendMusic-Android.apk`) and **iOS Release IPA** (`FriendMusic-iOS-sideload.ipa` or signed Ad-Hoc IPA if Apple signing secrets are configured) on every push to `main`, `v*` tag, or manual workflow trigger, and publishes them directly to **GitHub Releases**.
+- Automatically builds **Android Release APK** (`FriendMusic-Android.apk`) and **iOS Release IPA** (`FriendMusic-iOS-sideload.ipa`) on every push to `main`, `v*` tag, or manual workflow trigger, and publishes them directly to **GitHub Releases**.
 - **How to install iOS without App Store**:
   1. **Direct from Mac**: Run `./scripts/release_cli.sh ios` with your iPhone connected.
   2. **Via IPA Sideloading**: Download `FriendMusic-iOS-sideload.ipa` from GitHub Releases and install on your iPhone using **Sideloadly**, **AltStore**, or **SideStore** (free Apple ID works—no paid Apple Developer account required).
-  3. **Optional Signed Ad-Hoc OTA**: Add GitHub repository secrets `IOS_P12_BASE64`, `IOS_P12_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, and `APPLE_TEAM_ID` to generate a signed `FriendMusic-iOS-signed.ipa`.
+
+## 🛠️ Troubleshooting & Known Fixes
+- See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for a complete log of all resolved GitHub Actions, Flutter/Dart, iOS/Android permissions, and signing issues.
