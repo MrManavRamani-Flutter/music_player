@@ -21,6 +21,7 @@ class FriendMusicApp extends StatelessWidget {
           create: (_) => SearchProvider(repo),
           update: (_, library, search) {
             final sp = search ?? SearchProvider(repo);
+            sp.onHydrateSong = library.resolveOffline;
             sp.onTrendingLoaded = (songs) {
               library.syncDefaultTrendingOffline(songs);
             };

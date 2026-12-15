@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -16,7 +17,11 @@ class LibraryProvider extends ChangeNotifier {
   final Map<String, int> _playCounts = {};
   final Map<String, Song> _songsById = {};
   final Set<String> _manualFavorites = {};
-  final Map<String, String> _localPathsByName = {};
+
+  List<Song> _downloadedCatalog = [];
+  final Map<String, Song> _offlineById = {};
+  final Map<String, Song> _offlineByName = {};
+
   final Set<String> _autoDownloadingIds = {};
   final Map<String, double> _downloadProgressById = {};
 
@@ -32,6 +37,7 @@ class LibraryProvider extends ChangeNotifier {
   bool _initialized = false;
 
   bool get initialized => _initialized;
+  List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
 
   Future<void> init() async {
     if (_initialized) return;
@@ -73,16 +79,64 @@ class LibraryProvider extends ChangeNotifier {
 
   Future<void> refreshDownloadedIndex() async {
     try {
-      final files = await DownloadService.getDownloadedSongs();
-      _localPathsByName.clear();
-      for (final f in files) {
-        final name = f.uri.pathSegments.last
-            .replaceAll(RegExp(r'\.mp3$', caseSensitive: false), '')
-            .toLowerCase();
-        _localPathsByName[name] = f.path;
+      final catalog = await DownloadService.loadOfflineCatalog();
+      _downloadedCatalog = catalog;
+      _offlineById.clear();
+      _offlineByName.clear();
+
+      for (final s in catalog) {
+        if (s.id.isNotEmpty) _offlineById[s.id] = s;
+        final nameKey = DownloadService.sanitizeFileName(s.name).toLowerCase();
+        _offlineByName[nameKey] = s;
+        if (s.id.isNotEmpty) {
+          _songsById[s.id] = _mergeOfflineIntoSong(_songsById[s.id] ?? s, s);
+        }
       }
       notifyListeners();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('refreshDownloadedIndex error: $e');
+    }
+  }
+
+  Song _mergeOfflineIntoSong(Song base, Song offline) {
+    final validThumb =
+        (offline.localImagePath != null &&
+            offline.localImagePath!.isNotEmpty &&
+            File(offline.localImagePath!).existsSync())
+        ? offline.localImagePath
+        : base.localImagePath;
+
+    final bestLyrics =
+        (offline.lyrics != null && offline.lyrics!.isNotEmpty)
+        ? offline.lyrics
+        : base.lyrics;
+
+    return base.copyWith(
+      localPath: offline.localPath ?? base.localPath,
+      localImagePath: validThumb,
+      lyrics: bestLyrics,
+      hasLyrics: base.hasLyrics || offline.hasLyrics || bestLyrics != null,
+      albumName: base.albumName ?? offline.albumName,
+      singers: base.singers ?? offline.singers,
+      primaryArtists: base.primaryArtists ?? offline.primaryArtists,
+      duration: base.duration ?? offline.duration,
+      language: base.language ?? offline.language,
+      releaseYear: base.releaseYear ?? offline.releaseYear,
+      images: base.images.isNotEmpty ? base.images : offline.images,
+    );
+  }
+
+  /// Replaces/enriches an API Song with permanently stored offline audio,
+  /// local thumbnail, and saved lyrics if already downloaded.
+  Song resolveOffline(Song song) {
+    final byId = song.id.isNotEmpty ? _offlineById[song.id] : null;
+    if (byId != null) return _mergeOfflineIntoSong(song, byId);
+
+    final nameKey = DownloadService.sanitizeFileName(song.name).toLowerCase();
+    final byName = _offlineByName[nameKey];
+    if (byName != null) return _mergeOfflineIntoSong(song, byName);
+
+    return song;
   }
 
   int playCountFor(String songId) => _playCounts[songId] ?? 0;
@@ -93,9 +147,14 @@ class LibraryProvider extends ChangeNotifier {
       _manualFavorites.contains(songId) || playCountFor(songId) >= 2;
 
   String? getLocalPathForSong(Song song) {
-    if (song.isLocal) return song.localPath;
-    final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
-    return _localPathsByName[key];
+    if (song.isLocal && File(song.localPath!).existsSync()) {
+      return song.localPath;
+    }
+    final resolved = resolveOffline(song);
+    if (resolved.localPath != null && File(resolved.localPath!).existsSync()) {
+      return resolved.localPath;
+    }
+    return null;
   }
 
   bool isDownloaded(Song song) => getLocalPathForSong(song) != null;
@@ -104,14 +163,12 @@ class LibraryProvider extends ChangeNotifier {
       _autoDownloadingIds.contains(songId) ||
       _downloadProgressById.containsKey(songId);
 
-  /// Real byte-level progress (0.0..1.0) or null if unknown / not downloading.
   double? downloadProgressFor(String songId) {
     final val = _downloadProgressById[songId];
     if (val == null || val < 0) return null;
     return val;
   }
 
-  /// Real overall progress (0.0..1.0) for the default 25 trending offline sync.
   double get trendingSyncProgress {
     if (trendingTotalCount <= 0) return 0.0;
     final activeSum = _trendingTrackFractions.values.fold<double>(
@@ -132,7 +189,11 @@ class LibraryProvider extends ChangeNotifier {
           .map((e) => e.key),
     };
 
-    final list = ids.map((id) => _songsById[id]).whereType<Song>().toList();
+    final list = ids
+        .map((id) => _songsById[id])
+        .whereType<Song>()
+        .map(resolveOffline)
+        .toList();
 
     list.sort((a, b) {
       final countCmp = playCountFor(b.id).compareTo(playCountFor(a.id));
@@ -146,7 +207,7 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   Future<void> toggleManualFavorite(Song song) async {
-    _songsById[song.id] = song;
+    _songsById[song.id] = resolveOffline(song);
     if (_manualFavorites.contains(song.id)) {
       _manualFavorites.remove(song.id);
     } else {
@@ -156,17 +217,18 @@ class LibraryProvider extends ChangeNotifier {
     await _persist();
   }
 
-  /// Downloads a single song while tracking real byte-level progress.
-  Future<String?> downloadSongWithProgress(Song song) async {
-    final url = song.bestAudio;
-    if (url == null || url.isEmpty) return null;
+  /// Downloads audio + permanent thumbnail + lyrics with real byte progress.
+  /// Never re-downloads if already permanently stored.
+  Future<Song?> downloadSongWithProgress(Song song) async {
+    if (isDownloaded(song)) {
+      return resolveOffline(song);
+    }
 
     _downloadProgressById[song.id] = 0.0;
     notifyListeners();
 
-    final path = await DownloadService.downloadSong(
-      url,
-      song.name,
+    final saved = await DownloadService.downloadSongComplete(
+      song,
       onProgress: (received, total) {
         if (total > 0) {
           _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
@@ -178,18 +240,56 @@ class LibraryProvider extends ChangeNotifier {
     );
 
     _downloadProgressById.remove(song.id);
-    if (path != null) {
-      final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
-      _localPathsByName[key] = path;
-      _songsById[song.id] = song;
+    if (saved != null) {
+      await refreshDownloadedIndex();
       unawaited(_persist());
+    } else {
+      notifyListeners();
     }
-    notifyListeners();
-    return path;
+    return saved;
   }
 
-  /// Progressively downloads the top 25 trending songs in small batches (2 at a time)
-  /// so default trending music is ready for instant offline playback.
+  Future<bool> deleteDownloadedSong(Song song) async {
+    final ok = await DownloadService.deleteOfflineSong(song);
+    if (ok) {
+      await refreshDownloadedIndex();
+      if (song.id.isNotEmpty && _songsById.containsKey(song.id)) {
+        _songsById[song.id] = Song.fromJson(
+          _songsById[song.id]!.toJson()
+            ..['localPath'] = null
+            ..['localImagePath'] = null,
+        );
+      }
+      notifyListeners();
+    }
+    return ok;
+  }
+
+  Future<void> saveSongLyrics(Song song, String lyrics) async {
+    final updated = resolveOffline(song).copyWith(
+      lyrics: lyrics,
+      hasLyrics: true,
+    );
+    if (updated.id.isNotEmpty) {
+      _songsById[updated.id] = updated;
+    }
+
+    final idx = _downloadedCatalog.indexWhere(
+      (s) =>
+          (updated.id.isNotEmpty && s.id == updated.id) ||
+          (updated.localPath != null && s.localPath == updated.localPath),
+    );
+    if (idx != -1) {
+      _downloadedCatalog[idx] = updated;
+      await DownloadService.saveOfflineCatalog(_downloadedCatalog);
+      await refreshDownloadedIndex();
+    }
+    unawaited(_persist());
+    notifyListeners();
+  }
+
+  /// Progressively downloads missing trending songs in small batches (2 at a time)
+  /// with permanent thumbnails + lyrics. Skips any song already downloaded.
   Future<void> syncDefaultTrendingOffline(
     List<Song> trendingSongs, {
     int targetCount = defaultTrendingDownloadCount,
@@ -218,7 +318,6 @@ class LibraryProvider extends ChangeNotifier {
     _trendingTrackFractions.clear();
     notifyListeners();
 
-    // Process 2 downloads concurrently to stay fast without choking bandwidth
     int cursor = 0;
     Future<void> worker() async {
       while (!_cancelTrendingSync) {
@@ -235,9 +334,8 @@ class LibraryProvider extends ChangeNotifier {
         _trendingTrackFractions[song.id] = 0.0;
         notifyListeners();
 
-        final savedPath = await DownloadService.downloadSong(
-          song.bestAudio!,
-          song.name,
+        final saved = await DownloadService.downloadSongComplete(
+          song,
           onProgress: (received, total) {
             if (total > 0) {
               final frac = (received / total).clamp(0.0, 1.0);
@@ -252,10 +350,7 @@ class LibraryProvider extends ChangeNotifier {
         _downloadProgressById.remove(song.id);
         _trendingTrackFractions.remove(song.id);
 
-        if (savedPath != null) {
-          final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
-          _localPathsByName[key] = savedPath;
-          _songsById[song.id] = song;
+        if (saved != null) {
           trendingCompletedCount++;
         }
         notifyListeners();
@@ -266,7 +361,7 @@ class LibraryProvider extends ChangeNotifier {
 
     isSyncingTrendingOffline = false;
     _trendingTrackFractions.clear();
-    notifyListeners();
+    await refreshDownloadedIndex();
     unawaited(_persist());
   }
 
@@ -278,11 +373,11 @@ class LibraryProvider extends ChangeNotifier {
   }
 
   /// Records a play for [song], updates priority favorites,
-  /// and auto-downloads the track if played >= 3 times and not yet downloaded.
+  /// and auto-downloads the track (audio + thumb + lyrics) on 3rd play.
   Future<void> recordPlay(Song song) async {
     if (song.id.isEmpty) return;
 
-    _songsById[song.id] = song;
+    _songsById[song.id] = resolveOffline(song);
     final newCount = (_playCounts[song.id] ?? 0) + 1;
     _playCounts[song.id] = newCount;
     notifyListeners();
@@ -304,9 +399,8 @@ class LibraryProvider extends ChangeNotifier {
     _downloadProgressById[song.id] = 0.0;
     notifyListeners();
 
-    final savedPath = await DownloadService.downloadSong(
-      url,
-      song.name,
+    final saved = await DownloadService.downloadSongComplete(
+      song,
       onProgress: (received, total) {
         if (total > 0) {
           _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
@@ -318,11 +412,10 @@ class LibraryProvider extends ChangeNotifier {
     _autoDownloadingIds.remove(song.id);
     _downloadProgressById.remove(song.id);
 
-    if (savedPath != null) {
-      final key = DownloadService.sanitizeFileName(song.name).toLowerCase();
-      _localPathsByName[key] = savedPath;
+    if (saved != null) {
+      await refreshDownloadedIndex();
       lastAutoDownloadedMessage =
-          'Auto-downloaded "${song.name}" for offline listening (played 3+ times)';
+          'Saved "${song.name}" offline with cover & lyrics (played 3+ times)';
     }
 
     notifyListeners();

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +12,7 @@ import '../providers/player_provider.dart';
 import '../providers/search_provider.dart';
 import '../widgets/audio_output_sheet.dart';
 import '../widgets/category_chips.dart';
+import '../widgets/song_artwork.dart';
 import '../widgets/song_tile.dart';
 import 'download_screen.dart';
 import 'favorites_screen.dart';
@@ -60,17 +60,17 @@ class _HomeScreenState extends State<HomeScreen> {
     await PermissionService.instance.ensureDownloadPermission();
     if (!mounted) return;
     final library = context.read<LibraryProvider>();
-    final path = await library.downloadSongWithProgress(s);
+    final saved = await library.downloadSongWithProgress(s);
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          path != null
-              ? 'Downloaded "${s.name}"'
+          saved != null
+              ? 'Downloaded "${s.name}" offline'
               : 'Failed to download "${s.name}"',
         ),
-        action: path != null
+        action: saved != null
             ? SnackBarAction(
                 label: 'View',
                 onPressed: () {
@@ -626,18 +626,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
-                        child: SizedBox(
+                        child: SongArtwork(
+                          song: s,
                           width: 46,
                           height: 46,
-                          child: s.bestImage != null
-                              ? CachedNetworkImage(
-                                  imageUrl: s.bestImage!,
-                                  fit: BoxFit.cover,
-                                )
-                              : Container(
-                                  color: Colors.grey[800],
-                                  child: const Icon(Icons.music_note),
-                                ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -754,21 +746,10 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
+              child: SongArtwork(
+                song: s,
                 width: 44,
                 height: 44,
-                child: s.bestImage != null && s.bestImage!.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: s.bestImage!,
-                        fit: BoxFit.cover,
-                      )
-                    : Container(
-                        color: Colors.white12,
-                        child: const Icon(
-                          Icons.music_note,
-                          color: Colors.white70,
-                        ),
-                      ),
               ),
             ),
             const SizedBox(width: 12),

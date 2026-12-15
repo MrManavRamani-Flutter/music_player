@@ -30,14 +30,12 @@ A modern Flutter music streaming and offline download application built with Mat
 - **Interactive Queue Bottom Sheet**: View the current playlist, see the active track indicator, and jump to any song in the queue.
 - **Persistent Mini-Player**: Quick-access mini-player bar on the home screen with scrolling track info and play/pause toggle.
 
-### ⬇️ Offline Downloads
-- **One-Tap Song Downloads**: Download songs directly from search results in high quality (`.mp3`) using `dio` with safe filename sanitization and storage permission handling.
+### ⬇️ Offline Downloads & Permanent Catalog
+- **Permanent Offline Storage (Audio + Thumbnail + Lyrics)**: Downloads `.mp3` tracks, cover thumbnails (`thumbs/*.jpg`), and song lyrics together into permanent app storage (`MusicDownloads/offline_catalog_v1.json`) — data stays until the user explicitly deletes it.
+- **Smart Deduplication & API Load Reduction**: Downloaded songs automatically replace/hydrate matching API results across Search, Favorites, Player, and Lock Screen artwork — never re-downloading existing tracks or making redundant `getSongById` calls.
 - **Downloads Manager (`DownloadScreen`)**:
-  - Lists all downloaded `.mp3` tracks stored in the app's `MusicDownloads` directory.
-  - Displays file sizes in human-readable format (`B`, `KB`, `MB`).
-  - Play downloaded tracks offline directly in the app's audio player.
-  - Share downloaded audio files with other apps via `share_plus`.
-  - Pull-to-refresh and delete downloaded tracks.
+  - Displays permanent cover thumbnails, artist info, file sizes, and saved **Lyrics** viewer.
+  - Play downloaded tracks offline directly in the full player with artwork and lyrics, or share/delete them cleanly.
 
 ### 🌐 Networking & Architecture
 - **Structured `Result<T>` Pattern**: Type-safe success/error handling across `ApiService` and `MusicRepository`.

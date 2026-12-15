@@ -1,17 +1,18 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:marquee/marquee.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/audio_route_service.dart';
+import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/song_artwork.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -109,16 +110,98 @@ class _PlayerScreenState extends State<PlayerScreen>
       return;
     }
 
+    await PermissionService.instance.ensureDownloadPermission();
+    if (!mounted) return;
     final library = context.read<LibraryProvider>();
-    final path = await library.downloadSongWithProgress(song);
+    final saved = await library.downloadSongWithProgress(song);
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          path != null
-              ? 'Downloaded "${song.name}"'
+          saved != null
+              ? 'Downloaded "${song.name}" offline'
               : 'Failed to download "${song.name}"',
+        ),
+      ),
+    );
+  }
+
+  void _openLyricsSheet(BuildContext ctx, Song song) {
+    final playerProv = ctx.read<PlayerProvider>();
+    showModalBottomSheet<void>(
+      context: ctx,
+      backgroundColor: const Color(0xFF140C1F),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (context, scrollCtrl) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                song.name,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                song.singers ?? song.primaryArtists ?? 'Lyrics',
+                style: const TextStyle(fontSize: 13, color: Colors.white60),
+              ),
+              const Divider(color: Colors.white12, height: 24),
+              Expanded(
+                child: FutureBuilder<String?>(
+                  future: playerProv.fetchLyricsForCurrent(),
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting &&
+                        (song.lyrics == null || song.lyrics!.isEmpty)) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    final text = snap.data ?? song.lyrics;
+                    if (text == null || text.trim().isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'Lyrics not available for this song.',
+                          style: TextStyle(color: Colors.white60),
+                        ),
+                      );
+                    }
+                    return SingleChildScrollView(
+                      controller: scrollCtrl,
+                      child: Text(
+                        text,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.65,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -175,7 +258,18 @@ class _PlayerScreenState extends State<PlayerScreen>
               onPressed: () => showAudioOutputSheet(context),
             ),
           ),
-          if (current != null && !current.isLocal)
+          if (current != null)
+            IconButton(
+              tooltip: 'Lyrics',
+              icon: Icon(
+                Icons.lyrics_rounded,
+                color: (current.lyrics != null && current.lyrics!.isNotEmpty)
+                    ? Colors.purpleAccent
+                    : Colors.white70,
+              ),
+              onPressed: () => _openLyricsSheet(context, current),
+            ),
+          if (current != null)
             IconButton(
               tooltip: 'Favorite',
               icon: Icon(
@@ -263,16 +357,11 @@ class _PlayerScreenState extends State<PlayerScreen>
           : Stack(
               fit: StackFit.expand,
               children: [
-                if (current.bestImage != null)
-                  CachedNetworkImage(
-                    imageUrl: current.bestImage!,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    alignment: Alignment.center,
-                  )
-                else
-                  Container(color: Colors.black87),
+                SongArtwork(
+                  song: current,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
 
                 BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 18.0, sigmaY: 18.0),
@@ -292,24 +381,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(
+                                child: SongArtwork(
+                                  song: current,
                                   width: 84,
                                   height: 84,
-                                  child:
-                                      current.bestImage != null &&
-                                          current.bestImage!.isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl: current.bestImage!,
-                                          fit: BoxFit.cover,
-                                        )
-                                      : Container(
-                                          color: Colors.grey[800],
-                                          child: const Icon(
-                                            Icons.music_note,
-                                            color: Colors.white54,
-                                            size: 36,
-                                          ),
-                                        ),
+                                  iconSize: 36,
                                 ),
                               ),
 
@@ -461,7 +537,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     ),
                                     _RotatingDisc(
                                       size: size * 0.88,
-                                      albumImageUrl: current.bestImage,
+                                      song: current,
                                       rotationController: _rotationController,
                                     ),
                                     Positioned(
@@ -600,23 +676,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                             return ListTile(
                               leading: ClipRRect(
                                 borderRadius: BorderRadius.circular(6),
-                                child: SizedBox(
+                                child: SongArtwork(
+                                  song: s,
                                   width: 48,
                                   height: 48,
-                                  child:
-                                      s.bestImage != null &&
-                                          s.bestImage!.isNotEmpty
-                                      ? CachedNetworkImage(
-                                          imageUrl: s.bestImage!,
-                                          fit: BoxFit.cover,
-                                        )
-                                      : Container(
-                                          color: Colors.grey[800],
-                                          child: const Icon(
-                                            Icons.music_note,
-                                            color: Colors.white54,
-                                          ),
-                                        ),
                                 ),
                               ),
                               title: Text(
@@ -698,12 +761,12 @@ class _GlassCard extends StatelessWidget {
 
 class _RotatingDisc extends StatelessWidget {
   final double size;
-  final String? albumImageUrl;
+  final Song song;
   final AnimationController rotationController;
 
   const _RotatingDisc({
     required this.size,
-    required this.albumImageUrl,
+    required this.song,
     required this.rotationController,
   });
 
@@ -746,19 +809,10 @@ class _RotatingDisc extends StatelessWidget {
                 ],
               ),
               child: ClipOval(
-                child: albumImageUrl != null && albumImageUrl!.isNotEmpty
-                    ? CachedNetworkImage(
-                        imageUrl: albumImageUrl!,
-                        fit: BoxFit.cover,
-                      )
-                    : Container(
-                        color: Colors.grey[800],
-                        child: const Icon(
-                          Icons.music_note,
-                          color: Colors.white54,
-                          size: 48,
-                        ),
-                      ),
+                child: SongArtwork(
+                  song: song,
+                  iconSize: 48,
+                ),
               ),
             ),
             Container(

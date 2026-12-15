@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
 import '../providers/player_provider.dart';
@@ -94,11 +95,15 @@ class FavoritesScreen extends StatelessWidget {
                   onDownload: downloaded || s.bestAudio == null
                       ? null
                       : () async {
-                          final path = await library.downloadSongWithProgress(s);
-                          if (context.mounted && path != null) {
+                          await PermissionService.instance
+                              .ensureDownloadPermission();
+                          final saved = await library.downloadSongWithProgress(
+                            s,
+                          );
+                          if (context.mounted && saved != null) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('Downloaded "${s.name}"'),
+                                content: Text('Downloaded "${s.name}" offline'),
                               ),
                             );
                           }

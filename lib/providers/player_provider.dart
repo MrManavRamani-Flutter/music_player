@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -7,6 +8,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 
 import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
+import '../core/download_service.dart';
 import '../model/song.dart';
 import 'library_provider.dart';
 
@@ -66,7 +68,19 @@ class PlayerProvider extends ChangeNotifier {
   }
 
   MediaItem _buildMediaItem(Song song) {
-    final artUrl = song.bestImage;
+    Uri? artUri;
+    final localThumb = song.localImagePath;
+    if (localThumb != null &&
+        localThumb.isNotEmpty &&
+        File(localThumb).existsSync()) {
+      artUri = Uri.file(localThumb);
+    } else {
+      final artUrl = song.bestImage;
+      if (artUrl != null && artUrl.isNotEmpty) {
+        artUri = Uri.tryParse(artUrl);
+      }
+    }
+
     return MediaItem(
       id: song.id.isNotEmpty ? song.id : song.name,
       title: song.name,
@@ -75,9 +89,7 @@ class PlayerProvider extends ChangeNotifier {
       duration: song.duration != null
           ? Duration(seconds: song.duration!)
           : null,
-      artUri: (artUrl != null && artUrl.isNotEmpty)
-          ? Uri.tryParse(artUrl)
-          : null,
+      artUri: artUri,
     );
   }
 
@@ -138,7 +150,8 @@ class PlayerProvider extends ChangeNotifier {
     loading = true;
     notifyListeners();
 
-    final Song partial = _queue[_index];
+    final Song partial = _library?.resolveOffline(_queue[_index]) ?? _queue[_index];
+    _queue[_index] = partial;
     Song full = partial;
 
     try {
@@ -403,6 +416,26 @@ class PlayerProvider extends ChangeNotifier {
 
     await _player.stop();
     notifyListeners();
+  }
+
+  Future<String?> fetchLyricsForCurrent() async {
+    final cur = current;
+    if (cur == null) return null;
+    if (cur.lyrics != null && cur.lyrics!.isNotEmpty) return cur.lyrics;
+    if (cur.id.isEmpty) return null;
+
+    final fetched = await DownloadService.fetchCleanLyrics(cur.id);
+    if (fetched != null && fetched.isNotEmpty) {
+      if (_index >= 0 && _index < _queue.length && _queue[_index].id == cur.id) {
+        _queue[_index] = _queue[_index].copyWith(
+          lyrics: fetched,
+          hasLyrics: true,
+        );
+        notifyListeners();
+      }
+      unawaited(_library?.saveSongLyrics(cur, fetched));
+    }
+    return fetched;
   }
 
   @override

@@ -77,6 +77,7 @@ class Song {
   final String name;
   final String? url;
   final String? localPath;
+  final String? localImagePath;
   final String? language;
   final int? duration;
   final List<ImageInfo> images;
@@ -90,12 +91,16 @@ class Song {
   final String? albumId;
   final String? albumUrl;
   final String? releaseYear;
+  final bool hasLyrics;
+  final String? lyricsId;
+  final String? lyrics;
 
   Song({
     required this.id,
     required this.name,
     this.url,
     this.localPath,
+    this.localImagePath,
     this.language,
     this.duration,
     this.images = const [],
@@ -109,6 +114,9 @@ class Song {
     this.albumId,
     this.albumUrl,
     this.releaseYear,
+    this.hasLyrics = false,
+    this.lyricsId,
+    this.lyrics,
   });
 
   bool get isLocal => localPath != null && localPath!.isNotEmpty;
@@ -117,12 +125,65 @@ class Song {
     required String id,
     required String name,
     required String filePath,
+    String? localImagePath,
+    String? lyrics,
   }) {
     return Song(
       id: id,
       name: name,
       localPath: filePath,
+      localImagePath: localImagePath,
+      lyrics: lyrics,
+      hasLyrics: lyrics != null && lyrics.isNotEmpty,
       primaryArtists: 'Downloaded Track',
+    );
+  }
+
+  Song copyWith({
+    String? id,
+    String? name,
+    String? url,
+    String? localPath,
+    String? localImagePath,
+    String? language,
+    int? duration,
+    List<ImageInfo>? images,
+    List<DownloadUrl>? downloadUrls,
+    List<Artist>? primaryArtistsList,
+    List<Artist>? allArtistsList,
+    String? primaryArtists,
+    String? singers,
+    String? description,
+    String? albumName,
+    String? albumId,
+    String? albumUrl,
+    String? releaseYear,
+    bool? hasLyrics,
+    String? lyricsId,
+    String? lyrics,
+  }) {
+    return Song(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      url: url ?? this.url,
+      localPath: localPath ?? this.localPath,
+      localImagePath: localImagePath ?? this.localImagePath,
+      language: language ?? this.language,
+      duration: duration ?? this.duration,
+      images: images ?? this.images,
+      downloadUrls: downloadUrls ?? this.downloadUrls,
+      primaryArtistsList: primaryArtistsList ?? this.primaryArtistsList,
+      allArtistsList: allArtistsList ?? this.allArtistsList,
+      primaryArtists: primaryArtists ?? this.primaryArtists,
+      singers: singers ?? this.singers,
+      description: description ?? this.description,
+      albumName: albumName ?? this.albumName,
+      albumId: albumId ?? this.albumId,
+      albumUrl: albumUrl ?? this.albumUrl,
+      releaseYear: releaseYear ?? this.releaseYear,
+      hasLyrics: hasLyrics ?? this.hasLyrics,
+      lyricsId: lyricsId ?? this.lyricsId,
+      lyrics: lyrics ?? this.lyrics,
     );
   }
 
@@ -205,11 +266,18 @@ class Song {
       DownloadUrl.fromJson,
     );
 
+    final lyricsVal = j['lyrics']?.toString();
+    final hasLyricsVal =
+        j['hasLyrics'] == true ||
+        j['hasLyrics']?.toString() == 'true' ||
+        (lyricsVal != null && lyricsVal.isNotEmpty);
+
     return Song(
       id: j['id']?.toString() ?? '',
       name: (j['name'] ?? j['title'])?.toString() ?? 'Unknown',
       url: j['url']?.toString(),
       localPath: j['localPath']?.toString(),
+      localImagePath: j['localImagePath']?.toString(),
       language: j['language']?.toString(),
       duration: _extractDuration(j['duration'] ?? j['length'] ?? j['time']),
       images: images,
@@ -233,6 +301,9 @@ class Song {
           ? album['url']?.toString()
           : j['albumUrl']?.toString(),
       releaseYear: j['year']?.toString() ?? j['releaseDate']?.toString(),
+      hasLyrics: hasLyricsVal,
+      lyricsId: j['lyricsId']?.toString(),
+      lyrics: lyricsVal,
     );
   }
 
@@ -259,6 +330,7 @@ class Song {
     'name': name,
     'url': url,
     'localPath': localPath,
+    'localImagePath': localImagePath,
     'language': language,
     'duration': duration,
     'image': images.map((i) => i.toJson()).toList(),
@@ -270,6 +342,9 @@ class Song {
     'albumId': albumId,
     'albumUrl': albumUrl,
     'releaseYear': releaseYear,
+    'hasLyrics': hasLyrics,
+    'lyricsId': lyricsId,
+    'lyrics': lyrics,
   };
 
   @override

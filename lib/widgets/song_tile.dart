@@ -1,7 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../model/song.dart';
+import 'song_artwork.dart';
 
 class SongTile extends StatelessWidget {
   final Song song;
@@ -70,40 +70,11 @@ class SongTile extends StatelessWidget {
                   topLeft: Radius.circular(14),
                   bottomLeft: Radius.circular(14),
                 ),
-                child: (song.bestImage != null && song.bestImage!.isNotEmpty)
-                    ? CachedNetworkImage(
-                        imageUrl: song.bestImage!,
-                        width: 80,
-                        height: 80,
-                        fit: BoxFit.cover,
-                        placeholder: (_, _) => Container(
-                          width: 80,
-                          height: 80,
-                          color: Colors.grey[850],
-                          child: const Icon(
-                            Icons.music_note,
-                            color: Colors.white38,
-                          ),
-                        ),
-                        errorWidget: (_, _, _) => Container(
-                          width: 80,
-                          height: 80,
-                          color: Colors.grey[850],
-                          child: const Icon(
-                            Icons.music_note,
-                            color: Colors.white38,
-                          ),
-                        ),
-                      )
-                    : Container(
-                        width: 80,
-                        height: 80,
-                        color: Colors.grey[850],
-                        child: const Icon(
-                          Icons.music_note,
-                          color: Colors.white54,
-                        ),
-                      ),
+                child: SongArtwork(
+                  song: song,
+                  width: 80,
+                  height: 80,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(

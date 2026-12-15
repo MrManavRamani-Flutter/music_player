@@ -266,4 +266,10 @@ class ApiService {
         queryParameters: {'limit': limit},
         cancelToken: cancelToken,
       );
+
+  Future<Result<Map<String, dynamic>>> getSongLyrics(
+    String id, {
+    CancelToken? cancelToken,
+  }) =>
+      getJson('/songs/$id/lyrics', cancelToken: cancelToken, retries: 1);
 }

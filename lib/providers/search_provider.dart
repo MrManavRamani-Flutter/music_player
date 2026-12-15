@@ -33,6 +33,10 @@ class SearchProvider extends ChangeNotifier {
 
   void Function(List<Song> trendingSongs)? onTrendingLoaded;
   VoidCallback? onUserSearchStarted;
+  Song Function(Song song)? onHydrateSong;
+
+  List<Song> _hydrate(List<Song> list) =>
+      onHydrateSong == null ? list : list.map(onHydrateSong!).toList();
 
   Timer? _debounce;
   CancelToken? _cancelToken;
@@ -60,7 +64,7 @@ class SearchProvider extends ChangeNotifier {
     query = initial;
 
     if (cached.isNotEmpty) {
-      songs = cached;
+      songs = _hydrate(cached);
       notifyListeners();
       if (initial.toLowerCase() == 'trending') {
         onTrendingLoaded?.call(songs);
@@ -142,7 +146,7 @@ class SearchProvider extends ChangeNotifier {
       final queryCached = await repo.getCachedSongsForQuery(trimmed);
       if (token.isCancelled) return;
       if (queryCached.isNotEmpty) {
-        songs = queryCached;
+        songs = _hydrate(queryCached);
         showingCached = true;
       }
     }
@@ -184,7 +188,7 @@ class SearchProvider extends ChangeNotifier {
       return;
     }
 
-    songs = r.value ?? [];
+    songs = _hydrate(r.value ?? []);
     hasMore = songs.length >= _pageSize;
     loading = false;
     isBackgroundRefreshing = false;
@@ -229,7 +233,9 @@ class SearchProvider extends ChangeNotifier {
     if (r.ok && r.value != null && r.value!.isNotEmpty) {
       _page = nextPage;
       final existingIds = songs.map((s) => s.id).toSet();
-      final fresh = r.value!.where((s) => !existingIds.contains(s.id)).toList();
+      final fresh = _hydrate(
+        r.value!.where((s) => !existingIds.contains(s.id)).toList(),
+      );
       songs.addAll(fresh);
       hasMore = r.value!.length >= _pageSize;
 
@@ -284,7 +290,9 @@ class SearchProvider extends ChangeNotifier {
       } else {
         _page = nextPage;
         final existingIds = songs.map((s) => s.id).toSet();
-        songs.addAll(newItems.where((s) => !existingIds.contains(s.id)));
+        songs.addAll(
+          _hydrate(newItems.where((s) => !existingIds.contains(s.id)).toList()),
+        );
         hasMore = newItems.length >= _pageSize;
         unawaited(repo.cacheSongsForQuery(trimmed, songs));
       }
