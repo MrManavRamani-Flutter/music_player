@@ -5,6 +5,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
@@ -35,9 +36,18 @@ class PlayerProvider extends ChangeNotifier {
   String preferredQualityToken = '320';
   bool earCareEnabled = true;
   bool smoothFadeIn = true;
+  bool eqEnabled = false;
+  List<double> eqBandGainsDb = const [0.0, 0.0, 0.0, 0.0, 0.0];
+  double bassBoostStrength = 0.0;
   Timer? _fadeTimer;
   int? _lastAndroidSessionId;
   bool _audioSessionActivated = false;
+
+  // Resume Last Song state
+  static const String _resumeFileName = 'last_playback_v1.json';
+  Duration restoredPosition = Duration.zero;
+  DateTime _lastResumeSaveAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _resumeRestored = false;
 
   final List<Song> _queue = [];
   int _index = -1;
@@ -75,6 +85,20 @@ class PlayerProvider extends ChangeNotifier {
 
   int get queueIndex => _index;
 
+  /// Shows restored timestamp when paused in idle cold-start state, otherwise live player position.
+  Duration get displayPosition =>
+      _player.processingState == ProcessingState.idle
+      ? restoredPosition
+      : _player.position;
+
+  Duration get displayDuration {
+    if (_player.duration != null && _player.duration! > Duration.zero) {
+      return _player.duration!;
+    }
+    final secs = current?.duration;
+    return (secs != null && secs > 0) ? Duration(seconds: secs) : Duration.zero;
+  }
+
   bool get hasSleepTimer => _sleepEndsAt != null || stopAfterCurrentTrack;
 
   Duration? get sleepRemaining {
@@ -87,11 +111,25 @@ class PlayerProvider extends ChangeNotifier {
   StreamSubscription<int?>? _currentIndexSub;
   StreamSubscription<PlayerException>? _errorSub;
   StreamSubscription<int?>? _androidSessionSub;
+  StreamSubscription<Duration>? _positionSaveSub;
   StreamSubscription<void>? _becomingNoisySub;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   StreamSubscription<String>? _callStateSub;
 
   double get _targetPlaybackGain => earCareEnabled ? 0.78 : 1.0;
+
+  void _syncAndroidAudioFx() {
+    if (!Platform.isAndroid || _lastAndroidSessionId == null) return;
+    unawaited(
+      AudioRouteService.instance.applyEqualizer(
+        sessionId: _lastAndroidSessionId,
+        eqEnabled: eqEnabled,
+        bandGainsDb: eqBandGainsDb,
+        bassBoost: bassBoostStrength,
+        earCareEnabled: earCareEnabled,
+      ),
+    );
+  }
 
   void updateEarCareSettings({
     required bool earCare,
@@ -107,14 +145,18 @@ class PlayerProvider extends ChangeNotifier {
     if (_fadeTimer == null || !(_fadeTimer?.isActive ?? false)) {
       unawaited(_player.setVolume(_targetPlaybackGain));
     }
-    if (_lastAndroidSessionId != null) {
-      unawaited(
-        AudioRouteService.instance.applyAndroidSoftEq(
-          _lastAndroidSessionId,
-          earCareEnabled,
-        ),
-      );
-    }
+    _syncAndroidAudioFx();
+  }
+
+  void updateEqualizerSettings({
+    required bool enabled,
+    required List<double> bandGainsDb,
+    required double bassBoost,
+  }) {
+    eqEnabled = enabled;
+    eqBandGainsDb = List<double>.from(bandGainsDb);
+    bassBoostStrength = bassBoost;
+    _syncAndroidAudioFx();
   }
 
   /// Starts playback WITHOUT awaiting `_player.play()` (because in `just_audio`
@@ -265,12 +307,84 @@ class PlayerProvider extends ChangeNotifier {
       _androidSessionSub = _player.androidAudioSessionIdStream.listen((sid) {
         if (sid != null && sid > 0) {
           _lastAndroidSessionId = sid;
-          unawaited(
-            AudioRouteService.instance.applyAndroidSoftEq(sid, earCareEnabled),
-          );
+          _syncAndroidAudioFx();
         }
       });
     }
+
+    _positionSaveSub = _player.positionStream.listen((pos) {
+      if (_player.playing && current != null) {
+        final now = DateTime.now();
+        if (now.difference(_lastResumeSaveAt) >= const Duration(seconds: 5)) {
+          _lastResumeSaveAt = now;
+          unawaited(saveLastPlaybackState(overridePosition: pos));
+        }
+      }
+    });
+  }
+
+  Future<File> _getResumeFile() async {
+    final base = await getApplicationSupportDirectory();
+    return File('${base.path}/$_resumeFileName');
+  }
+
+  /// Restores the last played song, queue, and timestamp cleanly on startup
+  /// in a paused/ready state without auto-blasting audio.
+  Future<void> restoreLastSession() async {
+    if (_resumeRestored || _queue.isNotEmpty) return;
+    _resumeRestored = true;
+    try {
+      final f = await _getResumeFile();
+      if (!await f.exists()) return;
+      final raw = await f.readAsString();
+      if (raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final rawQueue = decoded['queue'] as List?;
+      if (rawQueue == null || rawQueue.isEmpty) return;
+
+      final loaded = rawQueue
+          .whereType<Map>()
+          .map((m) => Song.fromJson(Map<String, dynamic>.from(m)))
+          .map((s) => _library?.resolveOffline(s) ?? s)
+          .toList();
+      if (loaded.isEmpty) return;
+
+      final savedIdx = (decoded['index'] as int?) ?? 0;
+      final savedMs = (decoded['positionMs'] as int?) ?? 0;
+
+      _queue
+        ..clear()
+        ..addAll(loaded);
+      _index = savedIdx.clamp(0, loaded.length - 1);
+      restoredPosition = Duration(milliseconds: savedMs.clamp(0, 36000000));
+      _userPausedManually = true;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('restoreLastSession skipped: $e');
+    }
+  }
+
+  Future<void> saveLastPlaybackState({Duration? overridePosition}) async {
+    if (_queue.isEmpty || _index < 0 || _index >= _queue.length) return;
+    try {
+      final f = await _getResumeFile();
+      final posMs = (overridePosition ?? displayPosition).inMilliseconds;
+      final payload = jsonEncode({
+        'index': _index,
+        'positionMs': posMs < 0 ? 0 : posMs,
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+        'queue': _queue.take(30).map((s) => s.toJson()).toList(),
+      });
+      await f.writeAsString(payload);
+    } catch (_) {}
+  }
+
+  Future<void> _clearResumeState() async {
+    try {
+      final f = await _getResumeFile();
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   Future<void> _ensureAudioSessionActive() async {
@@ -454,6 +568,7 @@ class PlayerProvider extends ChangeNotifier {
       _lastRecordedSongKey = key;
       unawaited(_library?.recordPlay(cur));
     }
+    unawaited(saveLastPlaybackState(overridePosition: Duration.zero));
     unawaited(_reapplyOutputRouteIfSpeaker());
     unawaited(fetchLyricsForCurrent());
     if (!cur.isLocal && _index >= _queue.length - 2) {
@@ -801,7 +916,7 @@ class PlayerProvider extends ChangeNotifier {
 
   /// Jumps immediately to [idx], automatically rebuilding ExoPlayer's playlist if
   /// the player fell into `ProcessingState.idle` or drifted out of sync.
-  Future<void> playAtIndex(int idx) async {
+  Future<void> playAtIndex(int idx, {Duration? initialPosition}) async {
     if (idx < 0 || idx >= _queue.length) return;
 
     final reqId = ++_playbackRequestId;
@@ -809,6 +924,7 @@ class PlayerProvider extends ChangeNotifier {
     _pausedByCallInterruption = false;
     lastPlaybackError = null;
     _index = idx;
+    restoredPosition = Duration.zero;
     loading = true;
     notifyListeners();
 
@@ -832,11 +948,12 @@ class PlayerProvider extends ChangeNotifier {
             .setAudioSources(
               rebuilt,
               initialIndex: idx.clamp(0, rebuilt.length - 1),
+              initialPosition: initialPosition ?? Duration.zero,
             )
             .timeout(const Duration(seconds: 12));
       } else {
         await _player
-            .seek(Duration.zero, index: idx)
+            .seek(initialPosition ?? Duration.zero, index: idx)
             .timeout(const Duration(seconds: 8));
       }
 
@@ -942,13 +1059,18 @@ class PlayerProvider extends ChangeNotifier {
       _userPausedManually = true;
       _pausedByCallInterruption = false;
       await _player.pause();
+      unawaited(saveLastPlaybackState());
     } else {
       _userPausedManually = false;
       _pausedByCallInterruption = false;
       if (_player.processingState == ProcessingState.idle &&
           _index >= 0 &&
           _index < _queue.length) {
-        await playAtIndex(_index);
+        final startAt = restoredPosition;
+        await playAtIndex(
+          _index,
+          initialPosition: startAt > Duration.zero ? startAt : null,
+        );
         return;
       }
       await _ensureAudioSessionActive();
@@ -958,7 +1080,18 @@ class PlayerProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> seek(Duration pos) => _player.seek(pos);
+  Future<void> seek(Duration pos) async {
+    if (_player.processingState == ProcessingState.idle &&
+        _index >= 0 &&
+        _index < _queue.length) {
+      restoredPosition = pos;
+      notifyListeners();
+      unawaited(saveLastPlaybackState(overridePosition: pos));
+      return;
+    }
+    await _player.seek(pos);
+    unawaited(saveLastPlaybackState(overridePosition: pos));
+  }
 
   Future<void> cycleLoopMode() async {
     loopMode = {
@@ -996,11 +1129,13 @@ class PlayerProvider extends ChangeNotifier {
     _userPausedManually = true;
     _pausedByCallInterruption = false;
     loading = false;
+    restoredPosition = Duration.zero;
     await _player.stop();
     await _player.clearAudioSources();
     _queue.clear();
     isShuffling = false;
     _index = -1;
+    unawaited(_clearResumeState());
     notifyListeners();
   }
 
@@ -1104,6 +1239,7 @@ class PlayerProvider extends ChangeNotifier {
     _currentIndexSub?.cancel();
     _errorSub?.cancel();
     _androidSessionSub?.cancel();
+    _positionSaveSub?.cancel();
     _becomingNoisySub?.cancel();
     _interruptionSub?.cancel();
     _callStateSub?.cancel();

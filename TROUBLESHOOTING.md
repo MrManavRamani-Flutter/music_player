@@ -170,6 +170,10 @@ This document records every technical issue encountered in this repository along
 - Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists in Offline Vault, plus persistent **Stop / Resume Auto-Download** toggles.
 - Fast 1-based progressive `SearchProvider` (single-roundtrip 20-song fetch + parallel Playlist/Suggestions enrichment + Quick Picks pre-warming + file-backed 10-min TTL feed cache).
 - **Resilient Queue & True Shuffled Play Mix (`PlayerProvider.playMix`)**: Instant UI navigation, non-blocking playback startup, fast `AndroidLoadControl` (`550ms` start buffer), monotonic request cancellation, `idle` recovery, and automatic expired-URL refresh / quality fallback / skip recovery.
+- **5-Band Studio Equalizer & Deep Bass Boost (`EqualizerSheet`)**: Hardware Android `Equalizer` + `BassBoost` DSP with 6 curated presets (*Flat*, *Bass Boost*, *Concert Stage*, *Vocal Clear*, *Late Night Soft*, *Pop / EDM*) + persistent custom bands and Ear Care safety ceiling.
+- **Resume Last Song State (`last_playback_v1.json`)**: Saves active queue, track index, and timestamp on track switch, periodic playback ticks, and app lifecycle backgrounding so users can resume right where they left off.
+- **Custom User Playlists Builder (`CustomPlaylistScreen` & `LibraryProvider`)**: Create, rename, delete, drag-reorder, and build personal playlists from Discover, Favorites, or Offline Vault.
+- **Dynamic Album-Art Adaptive Colors (`PaletteService`)**: Fast zero-dependency 24x24 pixel palette extraction tinting `PlayerScreen` & `MiniPlayer` smoothly per track.
 - Real byte-level API & download progress percentages (`ApiProgress` + `DownloadService`).
 - Permanent offline storage (`Documents/MusicDownloads/`: `.mp3` + `thumbs/*.jpg` + `lyrics` + `offline_catalog_v1.json`) with zero re-downloads and offline hydration across UI.
 - Priority Favorites (`FavoritesScreen` + Home top strip) & 3-play auto-download.

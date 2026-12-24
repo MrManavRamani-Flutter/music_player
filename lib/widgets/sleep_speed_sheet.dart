@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import 'app_snackbar.dart';
+import 'equalizer_sheet.dart';
 
 Future<void> showSleepAndSpeedSheet(BuildContext context) async {
   await showModalBottomSheet<void>(
@@ -186,6 +187,33 @@ class _SleepAndSpeedSheetBody extends StatelessWidget {
                   onSelected: (_) => player.setPlaybackSpeed(spd),
                 );
               }).toList(),
+            ),
+            const Divider(color: Colors.white12, height: 22),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.equalizer_rounded,
+                color: theme.eqEnabled ? theme.preset.primary : Colors.white70,
+              ),
+              title: const Text(
+                '5-Band Studio Equalizer & Bass',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+              subtitle: Text(
+                theme.eqEnabled
+                    ? '${theme.eqPresetName} • Bass ${(theme.bassBoostStrength * 100).round()}%'
+                    : 'Flat (Tap to customize bands & bass)',
+                style: const TextStyle(fontSize: 11.5, color: Colors.white60),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).pop();
+                showEqualizerSheet(context);
+              },
             ),
           ],
         ),

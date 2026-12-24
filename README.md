@@ -20,10 +20,10 @@
 | Pillar | What You Get |
 | :--- | :--- |
 | 🎨 **Neon Concert Glass UI** | Slim frosted-glass AppBar, **3-column full-height Rotated Layout** (*Left Header Rail \| Middle Data \| Right Nav Rail*), **auto-hide Bottom Nav → Side Floating Pill** on scroll, theme-matched **1s SnackBars**, and `NeonPulseLoader` |
-| 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
-| ⚡ **Fast Smart Discovery** | Single-roundtrip 20-song fetches with **parallel Playlist fallback**, file-backed TTL disk cache + Quick Picks pre-warming, `loadLocalCache` query alignment, and real byte-level `%` progress |
+| 🎭 **Live Themes & Dynamic Art** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **Dynamic Album-Art Colors**, **AMOLED Pure Black** mode, and audio quality selector |
+| ⚡ **Fast Smart Discovery** | Single-roundtrip 20-song fetches with **parallel Playlist fallback**, file-backed TTL disk cache + Quick Picks pre-warming, **Custom Playlists Builder**, and real byte-level `%` progress |
 | ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, zero-jank cached file metadata, and permanent `.mp3` + cover art + lyrics storage |
-| 🎧 **Hardware & Call Ready** | **AirPods / Buds** Next, Previous & Volume sync, non-blocking instant playback with **`550ms` fast buffer** + **Play Mix** auto-recovery, multi-device **Audio Output** selector, background/lock-screen playback, and **smart call auto-pause/resume** |
+| 🎧 **Pro Audio, EQ & Resume** | **5-Band Studio Equalizer & Deep Bass Boost**, **Resume Last Song** (auto-restores queue & timestamp), **AirPods/Buds** controls, `550ms` fast buffer, **Play Mix**, and **smart call auto-pause/resume** |
 
 ---
 
@@ -51,6 +51,9 @@
 ### 4. Pro Audio Player, Auto Synced Lyrics, Ear Care & Call Handling
 - **Full-Queue Hardware Controls & Drag Reorder**: `just_audio` `setAudioSources` + `just_audio_background` enables AirPods/Earbuds **Next / Previous**, Lock-Screen artwork, real-time two-way **System Volume Sync** (`MPVolumeView` on iOS + `ContentObserver` on Android), plus **Drag-and-Drop Queue Reordering**, **Play Next**, and long-press **Song Actions**.
 - **Sleep Timer & Playback Speed (`SleepSpeedSheet`)**: Set countdown sleep timers (`10m`–`60m` or *End of Track*) with a **smooth 3s volume fade-out** before pausing, and tune playback speed (`0.75x` – `1.5x`).
+- **5-Band Studio Equalizer & Deep Bass Boost (`EqualizerSheet`)**: Customize 5 frequency bands (`60 Hz – 14 kHz`) and Bass Boost (`0%–100%`) with 6 presets (*Flat*, *Bass Boost*, *Concert Stage*, *Vocal Clear*, *Late Night Soft*, *Pop / EDM*) backed by Android hardware DSP + Ear Care high-frequency protection.
+- **Dynamic Album-Art Adaptive Colors (`PaletteService`)**: Extracts dominant & vibrant accent colors from each track's cover to smoothly tint the **PlayerScreen** backdrop, vinyl halo, progress bar, karaoke lyrics fill, and **MiniPlayer**.
+- **Resume Last Song & Custom Playlists Builder**: Persists active queue + exact playback second across restarts (cold-restoring cleanly in paused-ready state), and lets users create, rename, reorder, and mix custom playlists (`CustomPlaylistScreen` + `PlaylistsHubView`).
 - **Recently Played & Listening Insights**: Tracks your **Recently Played** jump-back-in strip plus live play count, listening minutes, and offline vault stats inside `FavoritesBody`.
 - **Instagram-Style Swipeable Live Original Karaoke Lyrics (`PlayerScreen` & `SyncedLyricsSheet`)**: Swipe Right → Left directly inside `PlayerScreen` to view original synced LRC lyrics (`LRCLIB` + JioSaavn fallback). If a track only has plain lyrics without timestamps, `LyricsService.parseLines` automatically generates smooth beat timings (`AUTO SYNC`) so neon gradient word fill (`ShaderMask`), `GlobalKey` centered auto-scroll, tap-to-seek, and 1-tap **Copy Lyrics** work on every song.
 - **Ear Care & Soft Sound Mode**: Protects hearing during extended headphone/earbud sessions with a gentle warm gain curve (`0.78`), **840ms smooth soft fade-in** on play/resume, automatic headphone **safe max volume cap** (`70%` default, adjustable `45%–100%` in Settings), and an Android hardware `Equalizer` softening harsh `>= 3.5 kHz` highs by `-4 dB`.

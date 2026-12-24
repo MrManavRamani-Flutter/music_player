@@ -7,6 +7,7 @@ import '../providers/library_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/equalizer_sheet.dart';
 import 'download_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -133,18 +134,36 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             _glassCard(
-              child: SwitchListTile(
-                secondary: Icon(
-                  Icons.dark_mode_rounded,
-                  color: theme.preset.primary,
-                ),
-                title: const Text('AMOLED Pure Black Mode'),
-                subtitle: const Text(
-                  'True black background for OLED displays & battery saving',
-                  style: TextStyle(fontSize: 12, color: Colors.white60),
-                ),
-                value: theme.amoledBlack,
-                onChanged: theme.setAmoledBlack,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    secondary: Icon(
+                      Icons.dark_mode_rounded,
+                      color: theme.preset.primary,
+                    ),
+                    title: const Text('AMOLED Pure Black Mode'),
+                    subtitle: const Text(
+                      'True black background for OLED displays & battery saving',
+                      style: TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                    value: theme.amoledBlack,
+                    onChanged: theme.setAmoledBlack,
+                  ),
+                  const Divider(color: Colors.white12, height: 1),
+                  SwitchListTile(
+                    secondary: Icon(
+                      Icons.auto_awesome_rounded,
+                      color: theme.preset.secondary,
+                    ),
+                    title: const Text('Dynamic Album-Art Colors'),
+                    subtitle: const Text(
+                      'Adapts Player & Mini-Player glow from current album cover',
+                      style: TextStyle(fontSize: 12, color: Colors.white60),
+                    ),
+                    value: theme.dynamicAlbumColors,
+                    onChanged: theme.setDynamicAlbumColors,
+                  ),
+                ],
               ),
             ),
 
@@ -319,6 +338,27 @@ class SettingsScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                  const Divider(color: Colors.white12, height: 1),
+                  ListTile(
+                    leading: Icon(
+                      Icons.equalizer_rounded,
+                      color: theme.eqEnabled
+                          ? theme.preset.primary
+                          : Colors.white70,
+                    ),
+                    title: const Text('5-Band Equalizer & Bass Boost'),
+                    subtitle: Text(
+                      theme.eqEnabled
+                          ? '${theme.eqPresetName} • Bass ${(theme.bassBoostStrength * 100).round()}%'
+                          : 'Flat (Tap to customize frequency bands & bass)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showEqualizerSheet(context),
+                  ),
                   const Divider(color: Colors.white12, height: 1),
                   ValueListenableBuilder<AudioRouteInfo>(
                     valueListenable: AudioRouteService.instance.routeNotifier,

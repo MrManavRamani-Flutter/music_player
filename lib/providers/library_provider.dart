@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/download_service.dart';
+import '../model/custom_playlist.dart';
 import '../model/song.dart';
 
 class ActiveDownloadItem {
@@ -30,6 +32,7 @@ class LibraryProvider extends ChangeNotifier {
   static const String _totalSecsKey = 'song_total_listened_secs_v1';
   static const String _autoTrendingPrefKey = 'auto_sync_trending_enabled_v1';
   static const String _auto3PlayPrefKey = 'auto_download_3play_enabled_v1';
+  static const String _customPlaylistsPrefKey = 'user_custom_playlists_v1';
 
   static const int autoDownloadThreshold = 3;
   static const int defaultTrendingDownloadCount = 25;
@@ -39,6 +42,7 @@ class LibraryProvider extends ChangeNotifier {
   final Map<String, Song> _songsById = {};
   final Set<String> _manualFavorites = {};
   final List<String> _recentIds = [];
+  final List<CustomPlaylist> _customPlaylists = [];
   int _totalListenedSeconds = 0;
 
   List<Song> _downloadedCatalog = [];
@@ -81,6 +85,17 @@ class LibraryProvider extends ChangeNotifier {
 
   bool get initialized => _initialized;
   List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
+  List<CustomPlaylist> get customPlaylists => _customPlaylists
+      .map(
+        (pl) => CustomPlaylist(
+          id: pl.id,
+          name: pl.name,
+          colorIndex: pl.colorIndex,
+          createdAt: pl.createdAt,
+          songs: pl.songs.map(resolveOffline).toList(),
+        ),
+      )
+      .toList();
   int get totalOfflineBytes => _totalOfflineBytesCached;
   int? fileSizeFor(String? path) =>
       path != null ? _fileSizesByPath[path] : null;
@@ -194,9 +209,181 @@ class LibraryProvider extends ChangeNotifier {
     }
     _totalListenedSeconds = sp.getInt(_totalSecsKey) ?? 0;
 
+    await _loadCustomPlaylists();
     await refreshDownloadedIndex();
     _initialized = true;
     notifyListeners();
+  }
+
+  Future<File?> _getCustomPlaylistsFile() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      return File('${base.path}/custom_playlists_v1.json');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadCustomPlaylists() async {
+    try {
+      String? raw;
+      final file = await _getCustomPlaylistsFile();
+      if (file != null && await file.exists()) {
+        raw = await file.readAsString();
+      } else {
+        final sp = await SharedPreferences.getInstance();
+        raw = sp.getString(_customPlaylistsPrefKey);
+      }
+      if (raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        _customPlaylists
+          ..clear()
+          ..addAll(
+            decoded.whereType<Map>().map(
+              (m) => CustomPlaylist.fromJson(Map<String, dynamic>.from(m)),
+            ),
+          );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveCustomPlaylists() async {
+    try {
+      final encoded = jsonEncode(
+        _customPlaylists.map((p) => p.toJson()).toList(),
+      );
+      final file = await _getCustomPlaylistsFile();
+      if (file != null) {
+        await file.writeAsString(encoded);
+      } else {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString(_customPlaylistsPrefKey, encoded);
+      }
+    } catch (e) {
+      debugPrint('Failed saving custom playlists: $e');
+    }
+  }
+
+  Future<CustomPlaylist> createCustomPlaylist(
+    String name, {
+    Song? initialSong,
+    int? colorIndex,
+  }) async {
+    final cleaned = name.trim().isEmpty ? 'My Mix' : name.trim();
+    final id = 'pl_${DateTime.now().microsecondsSinceEpoch}';
+    final pl = CustomPlaylist(
+      id: id,
+      name: cleaned,
+      colorIndex: colorIndex ?? (_customPlaylists.length % 6),
+      songs: initialSong != null ? [resolveOffline(initialSong)] : [],
+    );
+    _customPlaylists.insert(0, pl);
+    notifyListeners();
+    await _saveCustomPlaylists();
+    return pl;
+  }
+
+  Future<void> renameCustomPlaylist(String playlistId, String newName) async {
+    final cleaned = newName.trim();
+    if (cleaned.isEmpty) return;
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+    _customPlaylists[idx].name = cleaned;
+    notifyListeners();
+    await _saveCustomPlaylists();
+  }
+
+  Future<void> deleteCustomPlaylist(String playlistId) async {
+    _customPlaylists.removeWhere((p) => p.id == playlistId);
+    notifyListeners();
+    await _saveCustomPlaylists();
+  }
+
+  bool isSongInCustomPlaylist(String playlistId, Song song) {
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return false;
+    return _customPlaylists[idx].songs.any(
+      (s) =>
+          (song.id.isNotEmpty && s.id == song.id) ||
+          (song.localPath != null && s.localPath == song.localPath),
+    );
+  }
+
+  Future<bool> toggleSongInCustomPlaylist(String playlistId, Song song) async {
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return false;
+    final pl = _customPlaylists[idx];
+    final existingIdx = pl.songs.indexWhere(
+      (s) =>
+          (song.id.isNotEmpty && s.id == song.id) ||
+          (song.localPath != null && s.localPath == song.localPath),
+    );
+    final bool added;
+    if (existingIdx != -1) {
+      pl.songs.removeAt(existingIdx);
+      added = false;
+    } else {
+      pl.songs.add(resolveOffline(song));
+      added = true;
+    }
+    notifyListeners();
+    await _saveCustomPlaylists();
+    return added;
+  }
+
+  Future<void> addSongsToCustomPlaylist(
+    String playlistId,
+    List<Song> songsToAdd,
+  ) async {
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1 || songsToAdd.isEmpty) return;
+    final pl = _customPlaylists[idx];
+    final existingIds = pl.songs.map((s) => s.id).where((id) => id.isNotEmpty).toSet();
+    bool changed = false;
+    for (final s in songsToAdd) {
+      if (s.id.isNotEmpty && existingIds.contains(s.id)) continue;
+      if (pl.songs.any((x) => x.name == s.name && x.localPath == s.localPath)) {
+        continue;
+      }
+      pl.songs.add(resolveOffline(s));
+      if (s.id.isNotEmpty) existingIds.add(s.id);
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+      await _saveCustomPlaylists();
+    }
+  }
+
+  Future<void> removeSongFromCustomPlaylist(
+    String playlistId,
+    int songIndex,
+  ) async {
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+    final pl = _customPlaylists[idx];
+    if (songIndex < 0 || songIndex >= pl.songs.length) return;
+    pl.songs.removeAt(songIndex);
+    notifyListeners();
+    await _saveCustomPlaylists();
+  }
+
+  Future<void> reorderCustomPlaylistSong(
+    String playlistId,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    final idx = _customPlaylists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+    final songs = _customPlaylists[idx].songs;
+    if (oldIndex < 0 || oldIndex >= songs.length) return;
+    final target = newIndex.clamp(0, songs.length - 1);
+    if (oldIndex == target) return;
+    final moved = songs.removeAt(oldIndex);
+    songs.insert(target, moved);
+    notifyListeners();
+    await _saveCustomPlaylists();
   }
 
   Future<void> setAutoSyncTrendingEnabled(bool enabled) async {

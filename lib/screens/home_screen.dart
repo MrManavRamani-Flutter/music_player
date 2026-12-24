@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/audio_route_service.dart';
+import '../core/palette_service.dart';
 import '../core/permission_service.dart';
 import '../data/category_catalog.dart';
 import '../model/song.dart';
@@ -37,6 +38,32 @@ class _HomeScreenState extends State<HomeScreen> {
   final ScrollController _listScrollCtrl = ScrollController();
   int _tabIndex = 0;
   bool _navCollapsed = false;
+  String? _miniPaletteKey;
+  AdaptivePalette? _miniPalette;
+
+  void _syncMiniPalette(Song song, ThemeProvider theme) {
+    if (!theme.dynamicAlbumColors) return;
+    final key = song.localImagePath ?? song.bestImage ?? song.id;
+    if (_miniPaletteKey == key) return;
+    _miniPaletteKey = key;
+
+    final cached = PaletteService.instance.getCached(song);
+    if (cached != null) {
+      _miniPalette = cached;
+      return;
+    }
+    _miniPalette = null;
+    final fallback = AdaptivePalette(
+      dominant: theme.preset.glowTop,
+      accent: theme.preset.primary,
+    );
+    PaletteService.instance
+        .extractForSong(song, fallback: fallback)
+        .then((pal) {
+          if (!mounted || pal == null || _miniPaletteKey != key) return;
+          setState(() => _miniPalette = pal);
+        });
+  }
 
   void _setNavCollapsed(bool collapsed) {
     if (_navCollapsed == collapsed) return;
@@ -1314,6 +1341,14 @@ class _HomeScreenState extends State<HomeScreen> {
     bool compact = false,
   }) {
     final s = player.current!;
+    _syncMiniPalette(s, theme);
+    final dynPal = theme.dynamicAlbumColors ? _miniPalette : null;
+    final gradStart = dynPal?.dominant ?? theme.preset.glowTop;
+    final gradMid = dynPal != null
+        ? Color.lerp(dynPal.dominant, dynPal.accent, 0.45)!
+        : theme.preset.secondary;
+    final gradEnd = dynPal?.accent ?? theme.preset.primary;
+
     return GestureDetector(
       onTap: () => Navigator.push(
         context,
@@ -1330,13 +1365,15 @@ class _HomeScreenState extends State<HomeScreen> {
           borderRadius: BorderRadius.circular(compact ? 18 : 20),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    theme.preset.glowTop.withValues(alpha: 0.85),
-                    theme.preset.secondary.withValues(alpha: 0.78),
-                    theme.preset.primary.withValues(alpha: 0.75),
+                    gradStart.withValues(alpha: 0.88),
+                    gradMid.withValues(alpha: 0.80),
+                    gradEnd.withValues(alpha: 0.78),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(compact ? 18 : 20),
@@ -1345,7 +1382,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: theme.preset.primary.withValues(alpha: 0.35),
+                    color: gradEnd.withValues(alpha: 0.35),
                     blurRadius: 14,
                     offset: const Offset(0, 4),
                   ),
@@ -1432,8 +1469,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   StreamBuilder<Duration?>(
                     stream: player.audio.positionStream,
                     builder: (_, snap) {
-                      final pos = snap.data?.inMilliseconds ?? 0;
-                      final total = player.audio.duration?.inMilliseconds ?? 0;
+                      final pos =
+                          (snap.data ?? player.displayPosition).inMilliseconds;
+                      final total = player.displayDuration.inMilliseconds;
                       final ratio = total > 0
                           ? (pos / total).clamp(0.0, 1.0)
                           : 0.0;

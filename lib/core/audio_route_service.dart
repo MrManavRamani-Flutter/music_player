@@ -132,6 +132,41 @@ class AudioRouteService {
     } catch (_) {}
   }
 
+  Future<void> applyEqualizer({
+    required int? sessionId,
+    required bool eqEnabled,
+    required List<double> bandGainsDb,
+    required double bassBoost,
+    required bool earCareEnabled,
+  }) async {
+    try {
+      await _channel.invokeMethod<bool>('applyEqualizer', {
+        'sessionId': sessionId ?? -1,
+        'eqEnabled': eqEnabled,
+        'bandGainsDb': bandGainsDb,
+        'bassBoost': bassBoost,
+        'earCareEnabled': earCareEnabled,
+      });
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> getEqualizerInfo() async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getEqualizerInfo',
+      );
+      if (res != null) {
+        return Map<String, dynamic>.from(res);
+      }
+    } catch (_) {}
+    return {
+      'supported': false,
+      'minDb': -12.0,
+      'maxDb': 12.0,
+      'centerFreqsHz': const [60, 230, 910, 3600, 14000],
+    };
+  }
+
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;

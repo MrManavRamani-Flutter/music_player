@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../core/api_service.dart';
 import '../core/audio_route_service.dart';
 import '../providers/library_provider.dart';
+import '../providers/player_provider.dart';
 import '../providers/search_provider.dart';
 import '../providers/theme_provider.dart';
 import 'home_screen.dart';
@@ -101,6 +102,7 @@ class _SplashScreenState extends State<SplashScreen>
     final themeProv = context.read<ThemeProvider>();
     final libraryProv = context.read<LibraryProvider>();
     final searchProv = context.read<SearchProvider>();
+    final playerProv = context.read<PlayerProvider>();
 
     // Step 1: Parallel boot for theme + audio engine + Bluetooth routing
     _updateStep(1, 0.30, 'Starting audio engine & theme...');
@@ -114,8 +116,8 @@ class _SplashScreenState extends State<SplashScreen>
     ]);
     if (!mounted) return;
 
-    // Step 2: Parallel disk hydration for offline library + cached feed
-    _updateStep(2, 0.72, 'Loading offline songs & cached feed...');
+    // Step 2: Parallel disk hydration for offline library + cached feed + last session
+    _updateStep(2, 0.72, 'Loading offline songs & last session...');
     await Future.wait([
       libraryProv.init().timeout(const Duration(seconds: 3)).catchError((_) {}),
       searchProv
@@ -123,6 +125,11 @@ class _SplashScreenState extends State<SplashScreen>
           .timeout(const Duration(seconds: 2))
           .catchError((_) {}),
     ]);
+    playerProv.attachLibrary(libraryProv);
+    await playerProv
+        .restoreLastSession()
+        .timeout(const Duration(seconds: 1))
+        .catchError((_) {});
     if (!mounted) return;
 
     // Step 3: Enter HomeScreen immediately

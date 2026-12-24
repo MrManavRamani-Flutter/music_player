@@ -9,8 +9,40 @@ import 'providers/theme_provider.dart';
 import 'repositories/music_repository.dart';
 import 'screens/splash_screen.dart';
 
-class FriendMusicApp extends StatelessWidget {
+class FriendMusicApp extends StatefulWidget {
   const FriendMusicApp({super.key});
+
+  @override
+  State<FriendMusicApp> createState() => _FriendMusicAppState();
+}
+
+class _FriendMusicAppState extends State<FriendMusicApp> {
+  PlayerProvider? _playerRef;
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onInactive: _persistPlayback,
+      onPause: _persistPlayback,
+      onHide: _persistPlayback,
+      onDetach: _persistPlayback,
+    );
+  }
+
+  void _persistPlayback() {
+    final p = _playerRef;
+    if (p != null) {
+      unawaited(p.saveLastPlaybackState());
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,17 +66,27 @@ class FriendMusicApp extends StatelessWidget {
             return sp;
           },
         ),
-        ChangeNotifierProxyProvider3<LibraryProvider, ThemeProvider,
-            SearchProvider, PlayerProvider>(
+        ChangeNotifierProxyProvider3<
+          LibraryProvider,
+          ThemeProvider,
+          SearchProvider,
+          PlayerProvider
+        >(
           create: (_) => PlayerProvider(),
           update: (_, library, theme, search, player) {
             final p = player ?? PlayerProvider();
+            _playerRef = p;
             p.attachLibrary(library);
             p.preferredQualityToken = theme.audioQuality.matchToken;
             p.updateEarCareSettings(
               earCare: theme.earCareEnabled,
               fadeIn: theme.smoothFadeIn,
               maxCap: theme.earSafeMaxVolume,
+            );
+            p.updateEqualizerSettings(
+              enabled: theme.eqEnabled,
+              bandGainsDb: theme.eqBandGainsDb,
+              bassBoost: theme.bassBoostStrength,
             );
             library.onSongDeletedEverywhere = (deleted) {
               search.clearOfflineStateForSong(deleted);

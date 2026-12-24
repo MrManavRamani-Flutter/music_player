@@ -85,6 +85,15 @@ import UIKit
           self.setSystemVolume(Float(vol))
           result(Double(AVAudioSession.sharedInstance().outputVolume))
         }
+      case "applyEqualizer", "applySoftEq":
+        result(true)
+      case "getEqualizerInfo":
+        result([
+          "supported": false,
+          "minDb": -12.0,
+          "maxDb": 12.0,
+          "centerFreqsHz": [60, 230, 910, 3600, 14000],
+        ])
       default:
         result(FlutterMethodNotImplemented)
       }

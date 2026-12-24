@@ -1,7 +1,9 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_player/core/download_service.dart';
 import 'package:music_player/core/lyrics_service.dart';
+import 'package:music_player/core/palette_service.dart';
 import 'package:music_player/model/song.dart';
 import 'package:music_player/providers/library_provider.dart';
 import 'package:music_player/providers/theme_provider.dart';
@@ -122,7 +124,68 @@ void main() {
 
     expect(theme.preset, AppThemePreset.cyberOcean);
     expect(theme.amoledBlack, isTrue);
+    expect(theme.dynamicAlbumColors, isTrue);
     expect(theme.earSafeMaxVolume, 0.45);
+
+    await theme.applyEqPreset('Bass Boost');
+    expect(theme.eqEnabled, isTrue);
+    expect(theme.eqPresetName, 'Bass Boost');
+    expect(theme.bassBoostStrength, 0.65);
+
+    await theme.setEqBandGain(2, 6.0);
+    expect(theme.eqPresetName, 'Custom');
+    expect(theme.eqBandGainsDb[2], 6.0);
+
+    await theme.resetEqualizer();
+    expect(theme.eqEnabled, isFalse);
+    expect(theme.bassBoostStrength, 0.0);
+  });
+
+  test('LibraryProvider manages Custom Playlists CRUD & reordering', () async {
+    SharedPreferences.setMockInitialValues({});
+    final lib = LibraryProvider();
+
+    final s1 = Song(id: 's1', name: 'Track One', duration: 180);
+    final s2 = Song(id: 's2', name: 'Track Two', duration: 240);
+
+    final created = await lib.createCustomPlaylist('Long Drive', initialSong: s1);
+    expect(lib.customPlaylists.length, 1);
+    expect(lib.customPlaylists.first.songs.length, 1);
+
+    await lib.toggleSongInCustomPlaylist(created.id, s2);
+    expect(lib.customPlaylists.first.songs.length, 2);
+    expect(lib.customPlaylists.first.totalDurationSeconds, 420);
+
+    await lib.reorderCustomPlaylistSong(created.id, 0, 1);
+    expect(lib.customPlaylists.first.songs.map((s) => s.id).toList(), [
+      's2',
+      's1',
+    ]);
+
+    await lib.renameCustomPlaylist(created.id, 'Night Drive');
+    expect(lib.customPlaylists.first.name, 'Night Drive');
+
+    await lib.deleteCustomPlaylist(created.id);
+    expect(lib.customPlaylists, isEmpty);
+  });
+
+  test('PaletteService extracts vibrant accent from RGBA pixels', () {
+    final bytes = ByteData(16); // 2x2 RGBA teal-cyan pixels
+    for (var i = 0; i < 4; i++) {
+      final o = i * 4;
+      bytes.setUint8(o, 18);
+      bytes.setUint8(o + 1, 210);
+      bytes.setUint8(o + 2, 230);
+      bytes.setUint8(o + 3, 255);
+    }
+    const fallback = AdaptivePalette(
+      dominant: Color(0xFF1A0D2E),
+      accent: Color(0xFFFF2E93),
+    );
+    final pal = PaletteService.extractFromRgbaBytes(bytes, fallback: fallback);
+    final hsvAccent = HSVColor.fromColor(pal.accent);
+    // Hue near cyan (~185 deg) rather than magenta fallback
+    expect(hsvAccent.hue, inInclusiveRange(160.0, 210.0));
   });
 
   test('LibraryProvider ranks priority favorites by play count & recents', () async {
@@ -176,8 +239,11 @@ void main() {
     String? selectedQuery;
 
     await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => ThemeProvider(),
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => ThemeProvider()),
+          ChangeNotifierProvider(create: (_) => LibraryProvider()),
+        ],
         child: MaterialApp(
           home: Scaffold(
             body: PlaylistsHubView(

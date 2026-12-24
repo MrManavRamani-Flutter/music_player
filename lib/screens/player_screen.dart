@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../core/audio_route_service.dart';
 import '../core/lyrics_service.dart';
+import '../core/palette_service.dart';
 import '../core/permission_service.dart';
 import '../model/song.dart';
 import '../providers/library_provider.dart';
@@ -15,9 +16,11 @@ import '../providers/player_provider.dart';
 import '../providers/theme_provider.dart';
 import '../widgets/app_snackbar.dart';
 import '../widgets/audio_output_sheet.dart';
+import '../widgets/equalizer_sheet.dart';
 import '../widgets/neon_pulse_loader.dart';
 import '../widgets/sleep_speed_sheet.dart';
 import '../widgets/smart_marquee_text.dart';
+import '../widgets/song_actions_sheet.dart';
 import '../widgets/song_artwork.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -47,6 +50,32 @@ class _PlayerScreenState extends State<PlayerScreen>
   String? _loadedSongKey;
   int _lastScrolledLyricIdx = -1;
   final Map<int, GlobalKey> _lyricKeys = {};
+  String? _paletteSongKey;
+  AdaptivePalette? _dynamicPalette;
+
+  void _syncPlayerPalette(Song song, ThemeProvider theme) {
+    if (!theme.dynamicAlbumColors) return;
+    final key = song.localImagePath ?? song.bestImage ?? song.id;
+    if (_paletteSongKey == key) return;
+    _paletteSongKey = key;
+
+    final cached = PaletteService.instance.getCached(song);
+    if (cached != null) {
+      _dynamicPalette = cached;
+      return;
+    }
+    _dynamicPalette = null;
+    final fallback = AdaptivePalette(
+      dominant: theme.preset.glowTop,
+      accent: theme.preset.primary,
+    );
+    PaletteService.instance.extractForSong(song, fallback: fallback).then((
+      pal,
+    ) {
+      if (!mounted || pal == null || _paletteSongKey != key) return;
+      setState(() => _dynamicPalette = pal);
+    });
+  }
 
   GlobalKey _keyForLyricLine(int idx) =>
       _lyricKeys.putIfAbsent(idx, GlobalKey.new);
@@ -250,7 +279,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     final Song? current = provider.current;
     if (current != null) {
       _ensureLyricsLoaded(current);
+      _syncPlayerPalette(current, theme);
     }
+    final activePal = (theme.dynamicAlbumColors && current != null)
+        ? _dynamicPalette
+        : null;
+    final activePrimary = activePal?.accent ?? theme.preset.primary;
+    final activeSecondary = activePal?.dominant ?? theme.preset.secondary;
 
     if (provider.lastPlaybackError != null) {
       final errMsg = provider.lastPlaybackError!;
@@ -446,7 +481,19 @@ class _PlayerScreenState extends State<PlayerScreen>
 
                 BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 18.0, sigmaY: 18.0),
-                  child: Container(color: Colors.black.withValues(alpha: 0.45)),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 500),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          activeSecondary.withValues(alpha: 0.52),
+                          Colors.black.withValues(alpha: 0.56),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
                 ),
 
                 SafeArea(
@@ -602,17 +649,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                                           return Container(
                                             width: size * 0.98,
                                             height: size * 0.98,
-                                            decoration: BoxDecoration(
+                                              decoration: BoxDecoration(
                                               shape: BoxShape.circle,
                                               gradient: RadialGradient(
                                                 colors: [
-                                                  theme.preset.primary
-                                                      .withValues(
+                                                  activePrimary.withValues(
                                                     alpha: activeGlow,
                                                   ),
-                                                  theme.preset.secondary
-                                                      .withValues(
-                                                    alpha: activeGlow * 0.6,
+                                                  activeSecondary.withValues(
+                                                    alpha: activeGlow * 0.65,
                                                   ),
                                                   Colors.transparent,
                                                 ],
@@ -666,11 +711,28 @@ class _PlayerScreenState extends State<PlayerScreen>
                             AudioRouteService.instance.volumeNotifier,
                         builder: (_, vol, _) => Row(
                           children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              tooltip: 'Equalizer & Bass Boost',
+                              icon: Icon(
+                                Icons.equalizer_rounded,
+                                size: 20,
+                                color: theme.eqEnabled
+                                    ? activePrimary
+                                    : Colors.white70,
+                              ),
+                              onPressed: () => showEqualizerSheet(context),
+                            ),
                             Icon(
                               vol <= 0.01
                                   ? Icons.volume_off_rounded
                                   : Icons.volume_down_rounded,
-                              size: 20,
+                              size: 18,
                               color: Colors.white60,
                             ),
                             Expanded(
@@ -685,7 +747,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   value: vol,
                                   min: 0.0,
                                   max: 1.0,
-                                  activeColor: theme.preset.primary,
+                                  activeColor: activePrimary,
                                   inactiveColor: Colors.white24,
                                   onChanged: (v) => AudioRouteService.instance
                                       .setSystemVolume(v),
@@ -694,8 +756,24 @@ class _PlayerScreenState extends State<PlayerScreen>
                             ),
                             const Icon(
                               Icons.volume_up_rounded,
-                              size: 20,
+                              size: 18,
                               color: Colors.white60,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              tooltip: 'Add to Custom Playlist',
+                              icon: Icon(
+                                Icons.playlist_add_rounded,
+                                size: 21,
+                                color: Colors.white.withValues(alpha: 0.85),
+                              ),
+                              onPressed: () =>
+                                  showAddToPlaylistSheet(context, current),
                             ),
                           ],
                         ),
@@ -719,6 +797,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                                             const SizedBox(height: 6),
                                             _ProgressBar(
                                               audio: provider.audio,
+                                              displayPosition:
+                                                  provider.displayPosition,
+                                              displayDuration:
+                                                  provider.displayDuration,
+                                              activeColor: activePrimary,
                                               onSeek: (pos) =>
                                                   provider.seek(pos),
                                             ),
@@ -762,6 +845,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   ),
                                   child: _ProgressBar(
                                     audio: provider.audio,
+                                    displayPosition: provider.displayPosition,
+                                    displayDuration: provider.displayDuration,
+                                    activeColor: activePrimary,
                                     onSeek: (pos) => provider.seek(pos),
                                   ),
                                 ),
@@ -842,6 +928,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     ThemeProvider theme, {
     required bool isLandscape,
   }) {
+    final activePal = theme.dynamicAlbumColors ? _dynamicPalette : null;
+    final activePrimary = activePal?.accent ?? theme.preset.primary;
+    final activeSecondary = activePal?.dominant ?? theme.preset.secondary;
     final hasTimestamps = _lyricsLines.any((l) => l.timestamp != null);
     final isAutoTimed = _lyricsLines.isNotEmpty && _lyricsLines.first.isEstimated;
 
@@ -977,15 +1066,15 @@ class _PlayerScreenState extends State<PlayerScreen>
                           ? BoxDecoration(
                               gradient: LinearGradient(
                                 colors: [
-                                  theme.preset.secondary.withValues(
-                                    alpha: 0.34,
+                                  activeSecondary.withValues(
+                                    alpha: 0.36,
                                   ),
-                                  theme.preset.primary.withValues(alpha: 0.2),
+                                  activePrimary.withValues(alpha: 0.22),
                                 ],
                               ),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: theme.preset.primary.withValues(
+                                color: activePrimary.withValues(
                                   alpha: 0.65,
                                 ),
                               ),
@@ -1009,7 +1098,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     shaderCallback: (bounds) => LinearGradient(
                                       colors: [
                                         Colors.amberAccent,
-                                        theme.preset.primary,
+                                        activePrimary,
                                         Colors.white54,
                                       ],
                                       stops: [
@@ -1140,6 +1229,9 @@ class _PlayerScreenState extends State<PlayerScreen>
                             const SizedBox(height: 6),
                             _ProgressBar(
                               audio: provider.audio,
+                              displayPosition: provider.displayPosition,
+                              displayDuration: provider.displayDuration,
+                              activeColor: activePrimary,
                               onSeek: (pos) => provider.seek(pos),
                             ),
                             Row(
@@ -1287,6 +1379,9 @@ class _PlayerScreenState extends State<PlayerScreen>
               Expanded(
                 child: _ProgressBar(
                   audio: provider.audio,
+                  displayPosition: provider.displayPosition,
+                  displayDuration: provider.displayDuration,
+                  activeColor: activePrimary,
                   onSeek: (pos) => provider.seek(pos),
                 ),
               ),
@@ -1658,17 +1753,29 @@ class _GroovePainter extends CustomPainter {
 
 class _ProgressBar extends StatelessWidget {
   final AudioPlayer audio;
+  final Duration displayPosition;
+  final Duration displayDuration;
+  final Color? activeColor;
   final Function(Duration) onSeek;
 
-  const _ProgressBar({required this.audio, required this.onSeek});
+  const _ProgressBar({
+    required this.audio,
+    required this.onSeek,
+    this.displayPosition = Duration.zero,
+    this.displayDuration = Duration.zero,
+    this.activeColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Duration?>(
       stream: audio.positionStream,
       builder: (context, snapshotPos) {
-        final pos = snapshotPos.data ?? Duration.zero;
-        final total = audio.duration ?? Duration.zero;
+        final pos = (snapshotPos.hasData &&
+                audio.processingState != ProcessingState.idle)
+            ? snapshotPos.data!
+            : displayPosition;
+        final total = audio.duration ?? displayDuration;
         final maxSeconds = total.inSeconds > 0
             ? total.inSeconds.toDouble()
             : 1.0;
@@ -1679,6 +1786,7 @@ class _ProgressBar extends StatelessWidget {
             Slider.adaptive(
               min: 0.0,
               max: maxSeconds,
+              activeColor: activeColor,
               value: curSeconds <= maxSeconds ? curSeconds : maxSeconds,
               onChanged: (v) => onSeek(Duration(seconds: v.toInt())),
             ),
