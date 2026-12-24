@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:music_player/core/lyrics_service.dart';
 import 'package:music_player/model/song.dart';
+import 'package:music_player/repositories/music_repository.dart';
 import 'package:music_player/widgets/song_tile.dart';
 
 void main() {
@@ -79,5 +80,22 @@ void main() {
 
     expect(find.text('Test Track With A Very Long Song Title'), findsOneWidget);
     expect(find.text('Test Artist • 3:05'), findsOneWidget);
+  });
+
+  test('CachedFeedResult respects freshness TTL', () {
+    final song = Song(id: 's1', name: 'Sample');
+    final fresh = CachedFeedResult(
+      songs: [song],
+      cachedAt: DateTime.now().subtract(const Duration(minutes: 3)),
+    );
+    final stale = CachedFeedResult(
+      songs: [song],
+      cachedAt: DateTime.now().subtract(const Duration(minutes: 15)),
+    );
+    const empty = CachedFeedResult(songs: []);
+
+    expect(fresh.isFresh(), isTrue);
+    expect(stale.isFresh(), isFalse);
+    expect(empty.isFresh(), isFalse);
   });
 }

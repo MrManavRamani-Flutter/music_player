@@ -13,13 +13,31 @@ import '../model/song.dart';
 import 'library_provider.dart';
 
 class PlayerProvider extends ChangeNotifier {
-  final AudioPlayer _player = AudioPlayer();
+  final AudioPlayer _player = AudioPlayer(
+    useLazyPreparation: true,
+    maxSkipsOnError: 3,
+    audioLoadConfiguration: const AudioLoadConfiguration(
+      androidLoadControl: AndroidLoadControl(
+        minBufferDuration: Duration(seconds: 12),
+        maxBufferDuration: Duration(seconds: 28),
+        bufferForPlaybackDuration: Duration(milliseconds: 550),
+        bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1100),
+        prioritizeTimeOverSizeThresholds: true,
+      ),
+      darwinLoadControl: DarwinLoadControl(
+        automaticallyWaitsToMinimizeStalling: false,
+        preferredForwardBufferDuration: Duration(seconds: 12),
+      ),
+    ),
+  );
+
   LibraryProvider? _library;
   String preferredQualityToken = '320';
   bool earCareEnabled = true;
   bool smoothFadeIn = true;
   Timer? _fadeTimer;
   int? _lastAndroidSessionId;
+  bool _audioSessionActivated = false;
 
   final List<Song> _queue = [];
   int _index = -1;
@@ -28,6 +46,11 @@ class PlayerProvider extends ChangeNotifier {
   bool isShuffling = false;
   LoopMode loopMode = LoopMode.off;
   double playbackSpeed = 1.0;
+  String? lastPlaybackError;
+
+  // Monotonic request counter prevents stale async loads from wedging newer taps.
+  int _playbackRequestId = 0;
+  final Set<String> _recoveryTriedKeys = {};
 
   // Smart Sleep Timer state
   Timer? _sleepTimer;
@@ -62,6 +85,7 @@ class PlayerProvider extends ChangeNotifier {
 
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<int?>? _currentIndexSub;
+  StreamSubscription<PlayerException>? _errorSub;
   StreamSubscription<int?>? _androidSessionSub;
   StreamSubscription<void>? _becomingNoisySub;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
@@ -93,27 +117,40 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _playWithSoftFade() async {
+  /// Starts playback WITHOUT awaiting `_player.play()` (because in `just_audio`
+  /// on Android, `play()` does not resolve until playback finishes/pauses!).
+  void _startPlaybackNonBlocking() {
     _fadeTimer?.cancel();
     final target = _targetPlaybackGain;
+
     if (!smoothFadeIn) {
-      await _player.setVolume(target);
-      await _player.play();
+      unawaited(_player.setVolume(target));
+      unawaited(
+        _player.play().catchError((Object e) {
+          debugPrint('play() async error: $e');
+        }),
+      );
       return;
     }
 
-    await _player.setVolume(0.08);
-    await _player.play();
-    const steps = 8;
+    // Start clearly audible (~42% target) and ramp smoothly over 240ms.
+    final startVol = (target * 0.42).clamp(0.15, target);
+    unawaited(_player.setVolume(startVol));
+    unawaited(
+      _player.play().catchError((Object e) {
+        debugPrint('play() async error: $e');
+      }),
+    );
+    const steps = 5;
     int step = 0;
-    _fadeTimer = Timer.periodic(const Duration(milliseconds: 105), (t) {
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 48), (t) {
       step++;
       if (!_player.playing || step >= steps) {
         t.cancel();
         unawaited(_player.setVolume(target));
         return;
       }
-      final v = 0.08 + ((target - 0.08) * (step / steps));
+      final v = startVol + ((target - startVol) * (step / steps));
       unawaited(_player.setVolume(v));
     });
   }
@@ -186,6 +223,8 @@ class PlayerProvider extends ChangeNotifier {
       if (_index != idx) {
         if (stopAfterCurrentTrack) {
           stopAfterCurrentTrack = false;
+          _index = idx;
+          _userPausedManually = true;
           unawaited(_player.pause());
           notifyListeners();
           return;
@@ -207,13 +246,19 @@ class PlayerProvider extends ChangeNotifier {
         }
         if (loopMode == LoopMode.off && _index >= _queue.length - 1) {
           await _ensureQueueHasNext();
-          if (_index < _queue.length - 1 && _player.hasNext) {
-            await _player.seekToNext();
-            await _playWithSoftFade();
+          if (_index < _queue.length - 1) {
+            await playAtIndex(_index + 1);
           }
         }
       }
       notifyListeners();
+    });
+
+    _errorSub = _player.errorStream.listen((err) {
+      debugPrint('AudioPlayer errorStream [${err.code}]: ${err.message}');
+      if (_index >= 0 && _index < _queue.length && !_userPausedManually) {
+        unawaited(_recoverFromFailedSource(index: _index, reqId: _playbackRequestId));
+      }
     });
 
     if (Platform.isAndroid) {
@@ -225,6 +270,20 @@ class PlayerProvider extends ChangeNotifier {
           );
         }
       });
+    }
+  }
+
+  Future<void> _ensureAudioSessionActive() async {
+    try {
+      final session = await AudioSession.instance;
+      if (!_audioSessionActivated) {
+        await session.setActive(true).timeout(const Duration(seconds: 2));
+        _audioSessionActivated = true;
+      } else {
+        unawaited(session.setActive(true));
+      }
+    } catch (e) {
+      debugPrint('AudioSession activate warning: $e');
     }
   }
 
@@ -292,10 +351,9 @@ class PlayerProvider extends ChangeNotifier {
     if (_userPausedManually || current == null) return;
 
     try {
-      final session = await AudioSession.instance;
-      await session.setActive(true);
-      await _reapplyOutputRouteIfSpeaker();
-      await _playWithSoftFade();
+      await _ensureAudioSessionActive();
+      unawaited(_reapplyOutputRouteIfSpeaker());
+      _startPlaybackNonBlocking();
       notifyListeners();
     } catch (e) {
       debugPrint('Auto-resume after call failed: $e');
@@ -327,9 +385,7 @@ class PlayerProvider extends ChangeNotifier {
   MediaItem _buildMediaItem(Song song) {
     Uri? artUri;
     final localThumb = song.localImagePath;
-    if (localThumb != null &&
-        localThumb.isNotEmpty &&
-        File(localThumb).existsSync()) {
+    if (localThumb != null && localThumb.isNotEmpty) {
       artUri = Uri.file(localThumb);
     } else {
       final artUrl = song.bestImage;
@@ -350,7 +406,7 @@ class PlayerProvider extends ChangeNotifier {
     );
   }
 
-  AudioSource? _toAudioSource(Song song) {
+  AudioSource? _toAudioSource(Song song, {String? overrideQuality}) {
     final resolved = _library?.resolveOffline(song) ?? song;
     final localPath =
         _library?.getLocalPathForSong(resolved) ?? resolved.localPath;
@@ -360,14 +416,24 @@ class PlayerProvider extends ChangeNotifier {
       return AudioSource.file(localPath, tag: _buildMediaItem(resolved));
     }
 
+    final token = overrideQuality ?? preferredQualityToken;
     final url =
-        resolved.bestAudioFor(preferredQualityToken) ??
+        resolved.bestAudioFor(token) ??
         resolved.bestAudio ??
         resolved.url;
     if (url != null && url.isNotEmpty) {
       return AudioSource.uri(Uri.parse(url), tag: _buildMediaItem(resolved));
     }
     return null;
+  }
+
+  List<AudioSource> _buildAllSources() {
+    final list = <AudioSource>[];
+    for (final s in _queue) {
+      final src = _toAudioSource(s);
+      if (src != null) list.add(src);
+    }
+    return list;
   }
 
   Future<void> _reapplyOutputRouteIfSpeaker() async {
@@ -395,20 +461,50 @@ class PlayerProvider extends ChangeNotifier {
     }
   }
 
-  /// Replace the full queue in `just_audio` so hardware Buds / AirPods
-  /// Next & Previous controls and Lock Screen skip buttons work seamlessly.
+  /// Shuffles a fresh copy of [songs] for Mix Play and starts playback cleanly.
+  Future<void> playMix(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    final mix = List<Song>.from(songs);
+    if (mix.length > 1) {
+      mix.shuffle();
+      final curId = current?.id;
+      if (curId != null && curId.isNotEmpty && mix.first.id == curId) {
+        final swap = mix.removeAt(0);
+        mix.add(swap);
+      }
+    }
+    await setQueue(mix, startIndex: 0, play: true);
+  }
+
+  /// Replaces the full queue safely with request cancellation, instant UI update,
+  /// non-blocking playback startup, and automatic URL fallback/recovery.
   Future<void> setQueue(
     List<Song> songs, {
     int startIndex = 0,
     bool play = true,
   }) async {
+    if (songs.isEmpty) return;
+
+    final reqId = ++_playbackRequestId;
+    _recoveryTriedKeys.clear();
     _userPausedManually = false;
     _pausedByCallInterruption = false;
     _lastRecordedSongKey = null;
+    lastPlaybackError = null;
 
     final hydrated = songs
         .map((s) => _library?.resolveOffline(s) ?? s)
         .toList();
+
+    // Update UI queue & current track IMMEDIATELY (synchronously) so PlayerScreen
+    // never flashes empty or blocks navigation waiting on slow network calls.
+    _queue
+      ..clear()
+      ..addAll(hydrated);
+    isShuffling = false;
+    _index = startIndex.clamp(0, hydrated.length - 1);
+    loading = true;
+    notifyListeners();
 
     final playableSongs = <Song>[];
     final sources = <AudioSource>[];
@@ -419,6 +515,7 @@ class PlayerProvider extends ChangeNotifier {
       var src = _toAudioSource(s);
       if (src == null && i == startIndex && s.id.isNotEmpty) {
         final full = await _fetchFullSong(s.id);
+        if (reqId != _playbackRequestId) return;
         if (full != null) {
           s = full;
           src = _toAudioSource(s);
@@ -431,52 +528,179 @@ class PlayerProvider extends ChangeNotifier {
       }
     }
 
+    if (reqId != _playbackRequestId) return;
+
     _queue
       ..clear()
       ..addAll(playableSongs);
-    isShuffling = false;
     _index = playableSongs.isNotEmpty
         ? mappedStart.clamp(0, playableSongs.length - 1)
         : -1;
-    notifyListeners();
 
-    if (_index == -1 || sources.isEmpty) return;
+    if (_index == -1 || sources.isEmpty) {
+      loading = false;
+      notifyListeners();
+      return;
+    }
+
+    final startSong = _queue[_index];
+    if (!startSong.isLocal) {
+      _library?.pauseTrendingBrieflyForPlayback();
+    }
 
     loading = true;
     notifyListeners();
+
     try {
-      final session = await AudioSession.instance;
-      await session.setActive(true);
-      await _player.setShuffleModeEnabled(false);
-      await _player.setAudioSources(sources, initialIndex: _index);
-      if (playbackSpeed != 1.0) {
-        await _player.setSpeed(playbackSpeed);
+      await _ensureAudioSessionActive();
+      if (reqId != _playbackRequestId) return;
+
+      if (_player.shuffleModeEnabled) {
+        unawaited(_player.setShuffleModeEnabled(false));
       }
-      await _reapplyOutputRouteIfSpeaker();
+
+      await _player
+          .setAudioSources(sources, initialIndex: _index)
+          .timeout(const Duration(seconds: 12));
+      if (reqId != _playbackRequestId) return;
+
+      if (playbackSpeed != 1.0) {
+        unawaited(_player.setSpeed(playbackSpeed));
+      }
+      unawaited(_reapplyOutputRouteIfSpeaker());
+
       if (play) {
-        await _playWithSoftFade();
+        _startPlaybackNonBlocking();
         _onActiveTrackChanged();
       }
     } catch (e) {
       debugPrint('setQueue playback error: $e');
+      if (reqId == _playbackRequestId && play) {
+        await _recoverFromFailedSource(index: _index, reqId: reqId);
+      }
     } finally {
+      if (reqId == _playbackRequestId) {
+        loading = false;
+        notifyListeners();
+        unawaited(_ensureQueueHasNext());
+      }
+    }
+  }
+
+  /// Automatically recovers when a track URL is expired (403/404) or stalled:
+  /// 1) Refreshes URLs via `getSongById` or falls back to lower bitrate,
+  /// 2) Otherwise advances to the next playable song in `_queue` (max 3 hops).
+  Future<void> _recoverFromFailedSource({
+    required int index,
+    required int reqId,
+    int hops = 0,
+  }) async {
+    if (reqId != _playbackRequestId || _queue.isEmpty) return;
+    if (index < 0 || index >= _queue.length) return;
+    if (hops >= 3) {
+      lastPlaybackError = 'Unable to stream tracks. Check connection or try another song.';
       loading = false;
       notifyListeners();
-      unawaited(_ensureQueueHasNext());
+      return;
+    }
+
+    final song = _queue[index];
+    final recoverKey = '${song.id}_$reqId';
+
+    if (!song.isLocal &&
+        song.id.isNotEmpty &&
+        !_recoveryTriedKeys.contains(recoverKey)) {
+      _recoveryTriedKeys.add(recoverKey);
+
+      // 1. Try fresh URL fetch from API (expired cached CDN link fix)
+      final fresh = await _fetchFullSong(song.id);
+      if (reqId != _playbackRequestId) return;
+
+      AudioSource? altSrc;
+      if (fresh != null) {
+        _queue[index] = fresh;
+        altSrc = _toAudioSource(fresh);
+      }
+
+      // 2. Fallback to lighter bitrate if preferred bitrate failed
+      altSrc ??= _toAudioSource(song, overrideQuality: '160') ??
+          _toAudioSource(song, overrideQuality: '96');
+
+      if (altSrc != null) {
+        try {
+          final updatedSources = _buildAllSources();
+          if (updatedSources.isNotEmpty) {
+            final safeIdx = index.clamp(0, updatedSources.length - 1);
+            await _player
+                .setAudioSources(updatedSources, initialIndex: safeIdx)
+                .timeout(const Duration(seconds: 10));
+            if (reqId != _playbackRequestId) return;
+            _index = safeIdx;
+            _startPlaybackNonBlocking();
+            _onActiveTrackChanged();
+            loading = false;
+            notifyListeners();
+            return;
+          }
+        } catch (e) {
+          debugPrint('Recovered source failed for ${song.name}: $e');
+        }
+      }
+    }
+
+    // Move on to next track in queue so Mix / Playlist never gets stuck!
+    if (index + 1 < _queue.length && reqId == _playbackRequestId) {
+      final nextIdx = index + 1;
+      _index = nextIdx;
+      notifyListeners();
+      try {
+        final rebuilt = _buildAllSources();
+        if (rebuilt.isNotEmpty) {
+          await _player
+              .setAudioSources(
+                rebuilt,
+                initialIndex: nextIdx.clamp(0, rebuilt.length - 1),
+              )
+              .timeout(const Duration(seconds: 10));
+          if (reqId != _playbackRequestId) return;
+          _startPlaybackNonBlocking();
+          _onActiveTrackChanged();
+          loading = false;
+          notifyListeners();
+          return;
+        }
+      } catch (e) {
+        debugPrint('Skip recovery error at $nextIdx: $e');
+      }
+      await _recoverFromFailedSource(
+        index: nextIdx,
+        reqId: reqId,
+        hops: hops + 1,
+      );
+    } else {
+      lastPlaybackError = 'Track unavailable right now';
+      loading = false;
+      notifyListeners();
     }
   }
 
   Future<Song?> _fetchFullSong(String id) async {
-    final res = await ApiService.instance.getSongById(id);
-    if (!res.ok || res.value == null) return null;
-    final root = res.value!;
-    dynamic payload = root['data'] ?? root;
-    if (payload is List && payload.isNotEmpty) {
-      payload = payload.first;
-    }
-    if (payload is Map) {
-      final full = Song.fromJson(Map<String, dynamic>.from(payload));
-      return _library?.resolveOffline(full) ?? full;
+    try {
+      final res = await ApiService.instance
+          .getSongById(id)
+          .timeout(const Duration(seconds: 6));
+      if (!res.ok || res.value == null) return null;
+      final root = res.value!;
+      dynamic payload = root['data'] ?? root;
+      if (payload is List && payload.isNotEmpty) {
+        payload = payload.first;
+      }
+      if (payload is Map) {
+        final full = Song.fromJson(Map<String, dynamic>.from(payload));
+        return _library?.resolveOffline(full) ?? full;
+      }
+    } catch (e) {
+      debugPrint('_fetchFullSong timeout/error: $e');
     }
     return null;
   }
@@ -489,7 +713,7 @@ class PlayerProvider extends ChangeNotifier {
     unawaited(_player.addAudioSource(src));
     notifyListeners();
     if (playIfEmpty && _index == -1) {
-      playAtIndex(_queue.length - 1);
+      unawaited(playAtIndex(_queue.length - 1));
     }
   }
 
@@ -520,7 +744,10 @@ class PlayerProvider extends ChangeNotifier {
     if (src == null) return;
     final insertAt = (_index >= 0) ? _index + 1 : 0;
     _queue.insert(insertAt, resolved);
-    await _player.insertAudioSource(insertAt, src);
+    if (_player.processingState != ProcessingState.idle &&
+        _player.audioSources.length == _queue.length - 1) {
+      await _player.insertAudioSource(insertAt, src);
+    }
     await playAtIndex(insertAt);
   }
 
@@ -542,7 +769,9 @@ class PlayerProvider extends ChangeNotifier {
     }
     final insertAt = (_index >= 0) ? _index + 1 : 0;
     _queue.insert(insertAt, resolved);
-    await _player.insertAudioSource(insertAt, src);
+    if (_player.audioSources.length == _queue.length - 1) {
+      await _player.insertAudioSource(insertAt, src);
+    }
     notifyListeners();
   }
 
@@ -564,37 +793,76 @@ class PlayerProvider extends ChangeNotifier {
       _index++;
     }
 
-    await _player.moveAudioSource(oldIndex, targetIndex);
+    if (_player.audioSources.length == _queue.length) {
+      await _player.moveAudioSource(oldIndex, targetIndex);
+    }
     notifyListeners();
   }
 
+  /// Jumps immediately to [idx], automatically rebuilding ExoPlayer's playlist if
+  /// the player fell into `ProcessingState.idle` or drifted out of sync.
   Future<void> playAtIndex(int idx) async {
     if (idx < 0 || idx >= _queue.length) return;
 
+    final reqId = ++_playbackRequestId;
     _userPausedManually = false;
     _pausedByCallInterruption = false;
+    lastPlaybackError = null;
     _index = idx;
     loading = true;
     notifyListeners();
 
+    final targetSong = _queue[idx];
+    if (!targetSong.isLocal) {
+      _library?.pauseTrendingBrieflyForPlayback();
+    }
+
     try {
-      final session = await AudioSession.instance;
-      await session.setActive(true);
-      await _player.seek(Duration.zero, index: idx);
-      await _reapplyOutputRouteIfSpeaker();
-      await _playWithSoftFade();
+      await _ensureAudioSessionActive();
+      if (reqId != _playbackRequestId) return;
+
+      final needsRebuild =
+          _player.processingState == ProcessingState.idle ||
+          _player.audioSources.length != _queue.length;
+
+      if (needsRebuild) {
+        final rebuilt = _buildAllSources();
+        if (rebuilt.isEmpty) return;
+        await _player
+            .setAudioSources(
+              rebuilt,
+              initialIndex: idx.clamp(0, rebuilt.length - 1),
+            )
+            .timeout(const Duration(seconds: 12));
+      } else {
+        await _player
+            .seek(Duration.zero, index: idx)
+            .timeout(const Duration(seconds: 8));
+      }
+
+      if (reqId != _playbackRequestId) return;
+      if (playbackSpeed != 1.0) {
+        unawaited(_player.setSpeed(playbackSpeed));
+      }
+      unawaited(_reapplyOutputRouteIfSpeaker());
+      _startPlaybackNonBlocking();
       _onActiveTrackChanged();
     } catch (e) {
       debugPrint('playAtIndex error: $e');
+      if (reqId == _playbackRequestId) {
+        await _recoverFromFailedSource(index: idx, reqId: reqId);
+      }
     } finally {
-      loading = false;
-      notifyListeners();
+      if (reqId == _playbackRequestId) {
+        loading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> playSong(Song s) async {
     final idx = _queue.indexWhere((x) => x.id == s.id);
-    if (idx != -1) {
+    if (idx != -1 && _player.processingState != ProcessingState.idle) {
       await playAtIndex(idx);
       return;
     }
@@ -605,12 +873,26 @@ class PlayerProvider extends ChangeNotifier {
     _userPausedManually = false;
     _pausedByCallInterruption = false;
     try {
-      if (_player.position.inSeconds > 3 || !_player.hasPrevious) {
+      if (_player.position.inSeconds > 3 &&
+          _player.processingState != ProcessingState.idle) {
         await _player.seek(Duration.zero);
-        await _playWithSoftFade();
-      } else {
-        await _player.seekToPrevious();
-        await _playWithSoftFade();
+        _startPlaybackNonBlocking();
+        notifyListeners();
+        return;
+      }
+
+      final prevIdx =
+          _player.previousIndex ??
+          (_index > 0
+              ? _index - 1
+              : (loopMode == LoopMode.all && _queue.isNotEmpty
+                    ? _queue.length - 1
+                    : null));
+
+      if (prevIdx != null && prevIdx >= 0 && prevIdx < _queue.length) {
+        await playAtIndex(prevIdx);
+      } else if (_index >= 0 && _index < _queue.length) {
+        await playAtIndex(_index);
       }
     } catch (e, st) {
       debugPrint('previous() failed: $e\n$st');
@@ -623,17 +905,27 @@ class PlayerProvider extends ChangeNotifier {
     _userPausedManually = false;
     _pausedByCallInterruption = false;
     try {
-      if (_player.hasNext) {
-        await _player.seekToNext();
-        await _playWithSoftFade();
+      final candidateIdx =
+          _player.nextIndex ??
+          (_index + 1 < _queue.length
+              ? _index + 1
+              : (loopMode == LoopMode.all && _queue.isNotEmpty ? 0 : null));
+
+      if (candidateIdx != null &&
+          candidateIdx >= 0 &&
+          candidateIdx < _queue.length) {
+        await playAtIndex(candidateIdx);
         return;
       }
 
       await _ensureQueueHasNext();
 
-      if (_player.hasNext) {
-        await _player.seekToNext();
-        await _playWithSoftFade();
+      final fetchedNext =
+          _player.nextIndex ?? (_index + 1 < _queue.length ? _index + 1 : null);
+      if (fetchedNext != null &&
+          fetchedNext >= 0 &&
+          fetchedNext < _queue.length) {
+        await playAtIndex(fetchedNext);
         return;
       }
 
@@ -653,10 +945,15 @@ class PlayerProvider extends ChangeNotifier {
     } else {
       _userPausedManually = false;
       _pausedByCallInterruption = false;
-      final session = await AudioSession.instance;
-      await session.setActive(true);
-      await _reapplyOutputRouteIfSpeaker();
-      await _playWithSoftFade();
+      if (_player.processingState == ProcessingState.idle &&
+          _index >= 0 &&
+          _index < _queue.length) {
+        await playAtIndex(_index);
+        return;
+      }
+      await _ensureAudioSessionActive();
+      unawaited(_reapplyOutputRouteIfSpeaker());
+      _startPlaybackNonBlocking();
     }
     notifyListeners();
   }
@@ -688,15 +985,17 @@ class PlayerProvider extends ChangeNotifier {
       final s = _queue[i];
       if ((deleted.id.isNotEmpty && s.id == deleted.id) ||
           (deleted.localPath != null && s.localPath == deleted.localPath) ||
-          s.name.trim().toLowerCase() == delName) {
+          (deleted.id.isEmpty && s.name.trim().toLowerCase() == delName)) {
         await removeAt(i);
       }
     }
   }
 
   Future<void> clearQueue() async {
+    _playbackRequestId++;
     _userPausedManually = true;
     _pausedByCallInterruption = false;
+    loading = false;
     await _player.stop();
     await _player.clearAudioSources();
     _queue.clear();
@@ -803,6 +1102,7 @@ class PlayerProvider extends ChangeNotifier {
     _sleepTimer?.cancel();
     _playerStateSub?.cancel();
     _currentIndexSub?.cancel();
+    _errorSub?.cancel();
     _androidSessionSub?.cancel();
     _becomingNoisySub?.cancel();
     _interruptionSub?.cancel();

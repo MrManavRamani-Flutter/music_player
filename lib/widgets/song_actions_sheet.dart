@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -158,9 +159,9 @@ Future<void> showSongActionsSheet(
                   dense: true,
                   leading: const Icon(Icons.play_arrow_rounded, color: Colors.amberAccent),
                   title: const Text('Play & Open Player'),
-                  onTap: () async {
+                  onTap: () {
                     Navigator.of(ctx).pop();
-                    await player.playSong(song);
+                    unawaited(player.playSong(song));
                     onOpenPlayer();
                   },
                 ),

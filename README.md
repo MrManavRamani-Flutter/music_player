@@ -21,17 +21,17 @@
 | :--- | :--- |
 | 🎨 **Neon Concert Glass UI** | Slim frosted-glass AppBar, **3-column full-height Rotated Layout** (*Left Header Rail \| Middle Data \| Right Nav Rail*), **auto-hide Bottom Nav → Side Floating Pill** on scroll, theme-matched **1s SnackBars**, and `NeonPulseLoader` |
 | 🎭 **Live Themes & Settings** | **4 Concert Presets** (*Obsidian Neon*, *Cyber Ocean*, *Solar Flare*, *Emerald Pulse*), **AMOLED Pure Black** mode, audio quality selector (`320` / `160` / `96 kbps`), and storage/cache tools |
-| ⚡ **Fast Smart Discovery** | 1-based progressive API calls (`10 → 20` songs + infinite scroll), **Playlist + Suggestions fallback** so every tab returns 10–20+ songs, per-query disk cache, and real byte-level `%` progress |
-| ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, plus permanent `.mp3` + cover thumbnail + lyrics storage |
-| 🎧 **Hardware & Call Ready** | **AirPods / Buds** Next, Previous & Volume sync, multi-device **Audio Output** picker, background/lock-screen playback, and **smart phone-call auto-pause & auto-resume** |
+| ⚡ **Fast Smart Discovery** | Single-roundtrip 20-song fetches with **parallel Playlist fallback**, file-backed TTL disk cache + Quick Picks pre-warming, `loadLocalCache` query alignment, and real byte-level `%` progress |
+| ⬇️ **Permanent Offline Vault** | Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists, **Stop / Resume** auto-download anytime, zero-jank cached file metadata, and permanent `.mp3` + cover art + lyrics storage |
+| 🎧 **Hardware & Call Ready** | **AirPods / Buds** Next, Previous & Volume sync, non-blocking instant playback with **`550ms` fast buffer** + **Play Mix** auto-recovery, multi-device **Audio Output** selector, background/lock-screen playback, and **smart call auto-pause/resume** |
 
 ---
 
 ## 🚀 Feature Breakdown
 
 ### 1. Musical Splash & Instant Launch
-- **Animated Equalizer Splash (`SplashScreen`)**: Bouncing 9-bar musical wave animation with 4 real startup progress steps (`0% → 100%`) completing in ~1–2 seconds.
-- **Non-Blocking Home Sync**: Splash screen never waits on remote APIs; `HomeScreen` loads cached tracks immediately (`0 ms`) and syncs fresh data silently in the background.
+- **Animated Equalizer Splash (`SplashScreen`)**: Bouncing 9-bar musical wave animation with 3 parallelized startup steps (`0% → 100%`) + immediate API warm-up completing in ~0.5 seconds.
+- **Non-Blocking Home Sync**: Splash screen never waits on remote APIs; `HomeScreen` loads cached tracks immediately (`0 ms` via file-backed TTL cache) and refreshes silently only when stale.
 - **Post-Startup & Just-In-Time Permissions**: Startup never blocks on permission dialogs—notification permission is asked once after `HomeScreen` opens, while Bluetooth & download permissions are requested only when using those features.
 
 ### 2. Discovery, Search & Zero-Scroll Playlists

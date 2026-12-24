@@ -36,6 +36,7 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   StreamSubscription<PlayerState>? _playerStateSub;
   StreamSubscription<Duration?>? _durationSub;
+  AudioPlayer? _boundAudio;
 
   bool _isBuffering = false;
   int _pageIndex = 0;
@@ -69,6 +70,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     super.didChangeDependencies();
     final provider = context.read<PlayerProvider>();
     final audio = provider.audio;
+    if (_boundAudio == audio) return;
+    _boundAudio = audio;
 
     _playerStateSub?.cancel();
     _playerStateSub = audio.playerStateStream.listen((state) {
@@ -78,11 +81,13 @@ class _PlayerScreenState extends State<PlayerScreen>
           processing == ProcessingState.buffering ||
           processing == ProcessingState.loading;
 
-      if (mounted) {
+      if (mounted && _isBuffering != buffering) {
         setState(() => _isBuffering = buffering);
+      } else {
+        _isBuffering = buffering;
       }
 
-      if (playing && !_isBuffering) {
+      if (playing && !buffering) {
         _startRotation();
         _needleController.forward();
       } else {
@@ -243,9 +248,22 @@ class _PlayerScreenState extends State<PlayerScreen>
     final library = context.watch<LibraryProvider>();
     final theme = context.watch<ThemeProvider>();
     final Song? current = provider.current;
-    final bool loading = provider.loading;
     if (current != null) {
       _ensureLyricsLoaded(current);
+    }
+
+    if (provider.lastPlaybackError != null) {
+      final errMsg = provider.lastPlaybackError!;
+      provider.lastPlaybackError = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          showAppSnackBar(
+            context,
+            errMsg,
+            icon: Icons.error_outline_rounded,
+          );
+        }
+      });
     }
 
     final isLandscapeBar =
@@ -707,14 +725,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                                             _ControlsRow(
                                               onPlayPause: () =>
                                                   provider.togglePlay(),
-                                              onPrev: () async {
-                                                if (loading) return;
-                                                await _onPrev();
-                                              },
-                                              onNext: () async {
-                                                if (loading) return;
-                                                await _onNext();
-                                              },
+                                              onPrev: _onPrev,
+                                              onNext: _onNext,
                                               audio: provider.audio,
                                             ),
                                             Padding(
@@ -755,14 +767,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                                 ),
                                 _ControlsRow(
                                   onPlayPause: () => provider.togglePlay(),
-                                  onPrev: () async {
-                                    if (loading) return;
-                                    await _onPrev();
-                                  },
-                                  onNext: () async {
-                                    if (loading) return;
-                                    await _onNext();
-                                  },
+                                  onPrev: _onPrev,
+                                  onNext: _onNext,
                                   audio: provider.audio,
                                 ),
                                 Padding(
@@ -1146,7 +1152,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     color: Colors.white,
                                     size: 26,
                                   ),
-                                  onPressed: provider.loading ? null : _onPrev,
+                                  onPressed: _onPrev,
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton(
@@ -1168,7 +1174,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     color: Colors.white,
                                     size: 26,
                                   ),
-                                  onPressed: provider.loading ? null : _onNext,
+                                  onPressed: _onNext,
                                 ),
                               ],
                             ),
@@ -1291,7 +1297,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                   Icons.skip_previous_rounded,
                   color: Colors.white,
                 ),
-                onPressed: provider.loading ? null : _onPrev,
+                onPressed: _onPrev,
               ),
               IconButton(
                 icon: Icon(
@@ -1306,7 +1312,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.skip_next_rounded, color: Colors.white),
-                onPressed: provider.loading ? null : _onNext,
+                onPressed: _onNext,
               ),
             ],
           ),

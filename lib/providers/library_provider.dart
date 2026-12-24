@@ -44,6 +44,10 @@ class LibraryProvider extends ChangeNotifier {
   List<Song> _downloadedCatalog = [];
   final Map<String, Song> _offlineById = {};
   final Map<String, Song> _offlineByName = {};
+  final Set<String> _validAudioPaths = {};
+  final Set<String> _validThumbPaths = {};
+  final Map<String, int> _fileSizesByPath = {};
+  int _totalOfflineBytesCached = 0;
 
   // Active & queued downloads tracking
   final Set<String> _autoDownloadingIds = {};
@@ -52,6 +56,10 @@ class LibraryProvider extends ChangeNotifier {
   final Map<String, CancelToken> _cancelTokensById = {};
   final List<Song> _pendingAutoQueue = [];
   List<Song> _lastTrendingPool = [];
+
+  DateTime _lastProgressNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final Map<String, int> _lastNotifiedPctById = {};
+  DateTime? _playbackYieldUntil;
 
   // User-controllable auto-download settings
   bool autoSyncTrendingEnabled = true;
@@ -73,6 +81,28 @@ class LibraryProvider extends ChangeNotifier {
 
   bool get initialized => _initialized;
   List<Song> get downloadedSongs => List.unmodifiable(_downloadedCatalog);
+  int get totalOfflineBytes => _totalOfflineBytesCached;
+  int? fileSizeFor(String? path) =>
+      path != null ? _fileSizesByPath[path] : null;
+
+  void pauseTrendingBrieflyForPlayback() {
+    _playbackYieldUntil = DateTime.now().add(const Duration(seconds: 3));
+  }
+
+  void _notifyDownloadProgress(String songId, double? frac) {
+    final pct = frac == null ? -1 : (frac * 100).round();
+    final prev = _lastNotifiedPctById[songId];
+    final now = DateTime.now();
+    if (prev != null &&
+        (pct - prev).abs() < 2 &&
+        now.difference(_lastProgressNotifyAt) <
+            const Duration(milliseconds: 140)) {
+      return;
+    }
+    _lastNotifiedPctById[songId] = pct;
+    _lastProgressNotifyAt = now;
+    notifyListeners();
+  }
 
   List<Song> get recentlyPlayed => _recentIds
       .map((id) => _songsById[id])
@@ -202,14 +232,27 @@ class LibraryProvider extends ChangeNotifier {
     for (final s in _downloadedCatalog) {
       if (s.localPath != null) {
         final f = File(s.localPath!);
-        if (await f.exists()) total += await f.length();
+        if (await f.exists()) {
+          final len = await f.length();
+          _fileSizesByPath[s.localPath!] = len;
+          total += len;
+        }
       }
       if (s.localImagePath != null && s.localImagePath!.isNotEmpty) {
         final tf = File(s.localImagePath!);
         if (await tf.exists()) total += await tf.length();
       }
     }
+    _totalOfflineBytesCached = total;
     return total;
+  }
+
+  Future<void> _refreshOfflineSizesAsync() async {
+    final prev = _totalOfflineBytesCached;
+    final total = await getTotalOfflineBytes();
+    if (total != prev) {
+      notifyListeners();
+    }
   }
 
   Future<void> refreshDownloadedIndex() async {
@@ -218,6 +261,7 @@ class LibraryProvider extends ChangeNotifier {
       _applyCatalog(catalog);
       notifyListeners();
       onCatalogUpdated?.call();
+      unawaited(_refreshOfflineSizesAsync());
       unawaited(_repairMissingAssetsInBackground());
     } catch (e) {
       debugPrint('refreshDownloadedIndex error: $e');
@@ -228,11 +272,19 @@ class LibraryProvider extends ChangeNotifier {
     _downloadedCatalog = catalog;
     _offlineById.clear();
     _offlineByName.clear();
+    _validAudioPaths.clear();
+    _validThumbPaths.clear();
 
     for (final s in catalog) {
+      if (s.localPath != null && s.localPath!.isNotEmpty) {
+        _validAudioPaths.add(s.localPath!);
+      }
+      if (s.localImagePath != null && s.localImagePath!.isNotEmpty) {
+        _validThumbPaths.add(s.localImagePath!);
+      }
       if (s.id.isNotEmpty) _offlineById[s.id] = s;
       final nameKey = DownloadService.sanitizeFileName(s.name).toLowerCase();
-      _offlineByName[nameKey] = s;
+      _offlineByName.putIfAbsent(nameKey, () => s);
       if (s.id.isNotEmpty) {
         _songsById[s.id] = _mergeOfflineIntoSong(_songsById[s.id] ?? s, s);
       }
@@ -245,7 +297,7 @@ class LibraryProvider extends ChangeNotifier {
       (s) =>
           s.localImagePath == null ||
           s.localImagePath!.isEmpty ||
-          !File(s.localImagePath!).existsSync() ||
+          !_validThumbPaths.contains(s.localImagePath!) ||
           s.images.isEmpty ||
           s.primaryArtists == 'Downloaded Track',
     );
@@ -273,7 +325,7 @@ class LibraryProvider extends ChangeNotifier {
     final validThumb =
         (offline.localImagePath != null &&
             offline.localImagePath!.isNotEmpty &&
-            File(offline.localImagePath!).existsSync())
+            _validThumbPaths.contains(offline.localImagePath!))
         ? offline.localImagePath
         : base.localImagePath;
 
@@ -307,7 +359,13 @@ class LibraryProvider extends ChangeNotifier {
 
     final nameKey = DownloadService.sanitizeFileName(song.name).toLowerCase();
     final byName = _offlineByName[nameKey];
-    if (byName != null) return _mergeOfflineIntoSong(song, byName);
+    if (byName != null &&
+        (byName.id.isEmpty ||
+            byName.id.contains('/') ||
+            song.id.isEmpty ||
+            song.id.contains('/'))) {
+      return _mergeOfflineIntoSong(song, byName);
+    }
 
     return song;
   }
@@ -320,11 +378,12 @@ class LibraryProvider extends ChangeNotifier {
       _manualFavorites.contains(songId) || playCountFor(songId) >= 2;
 
   String? getLocalPathForSong(Song song) {
-    if (song.isLocal && File(song.localPath!).existsSync()) {
+    if (song.localPath != null && _validAudioPaths.contains(song.localPath!)) {
       return song.localPath;
     }
     final resolved = resolveOffline(song);
-    if (resolved.localPath != null && File(resolved.localPath!).existsSync()) {
+    if (resolved.localPath != null &&
+        _validAudioPaths.contains(resolved.localPath!)) {
       return resolved.localPath;
     }
     return null;
@@ -408,17 +467,20 @@ class LibraryProvider extends ChangeNotifier {
       cancelToken: token,
       onProgress: (received, total) {
         if (total > 0) {
-          _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
+          final frac = (received / total).clamp(0.0, 1.0);
+          _downloadProgressById[song.id] = frac;
+          _notifyDownloadProgress(song.id, frac);
         } else {
           _downloadProgressById[song.id] = -1.0;
+          _notifyDownloadProgress(song.id, null);
         }
-        notifyListeners();
       },
     );
 
     _cancelTokensById.remove(song.id);
     _activeSongsById.remove(song.id);
     _downloadProgressById.remove(song.id);
+    _lastNotifiedPctById.remove(song.id);
     if (saved != null) {
       await refreshDownloadedIndex();
       unawaited(_persist());
@@ -568,6 +630,15 @@ class LibraryProvider extends ChangeNotifier {
 
     Future<void> worker() async {
       while (!_cancelTrendingSync && autoSyncTrendingEnabled) {
+        if (_playbackYieldUntil != null) {
+          final rem = _playbackYieldUntil!.difference(DateTime.now());
+          if (!rem.isNegative && rem.inMilliseconds > 50) {
+            await Future<void>.delayed(rem);
+            if (_cancelTrendingSync || !autoSyncTrendingEnabled) break;
+          }
+          _playbackYieldUntil = null;
+        }
+
         if (_pendingAutoQueue.isEmpty) break;
         final song = _pendingAutoQueue.removeAt(0);
         if (isDownloaded(song)) {
@@ -595,7 +666,7 @@ class LibraryProvider extends ChangeNotifier {
               final frac = (received / total).clamp(0.0, 1.0);
               _downloadProgressById[song.id] = frac;
               _trendingTrackFractions[song.id] = frac;
-              notifyListeners();
+              _notifyDownloadProgress(song.id, frac);
             }
           },
         );
@@ -604,6 +675,7 @@ class LibraryProvider extends ChangeNotifier {
         _autoDownloadingIds.remove(song.id);
         _activeSongsById.remove(song.id);
         _downloadProgressById.remove(song.id);
+        _lastNotifiedPctById.remove(song.id);
         _trendingTrackFractions.remove(song.id);
 
         if (saved != null) {
@@ -613,7 +685,8 @@ class LibraryProvider extends ChangeNotifier {
       }
     }
 
-    await Future.wait([worker(), worker()]);
+    // Single gentle worker avoids starving live audio stream startup on mobile/Wi-Fi.
+    await worker();
 
     isSyncingTrendingOffline = false;
     _trendingTrackFractions.clear();
@@ -684,8 +757,9 @@ class LibraryProvider extends ChangeNotifier {
       cancelToken: token,
       onProgress: (received, total) {
         if (total > 0) {
-          _downloadProgressById[song.id] = (received / total).clamp(0.0, 1.0);
-          notifyListeners();
+          final frac = (received / total).clamp(0.0, 1.0);
+          _downloadProgressById[song.id] = frac;
+          _notifyDownloadProgress(song.id, frac);
         }
       },
     );
@@ -694,6 +768,7 @@ class LibraryProvider extends ChangeNotifier {
     _autoDownloadingIds.remove(song.id);
     _activeSongsById.remove(song.id);
     _downloadProgressById.remove(song.id);
+    _lastNotifiedPctById.remove(song.id);
 
     if (saved != null) {
       await refreshDownloadedIndex();

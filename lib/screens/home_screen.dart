@@ -49,7 +49,14 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(context.read<SearchProvider>().syncFromApiInBackground());
+      final search = context.read<SearchProvider>();
+      final q = search.query.trim();
+      if (q.isNotEmpty &&
+          q.toLowerCase() != 'trending' &&
+          _searchCtrl.text != q) {
+        _searchCtrl.text = q;
+      }
+      unawaited(search.syncFromApiInBackground());
       Future<void>.delayed(const Duration(milliseconds: 600), () {
         if (mounted) {
           unawaited(PermissionService.instance.requestPostStartupPermissions());
@@ -847,14 +854,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               InkWell(
-                onTap: () async {
+                onTap: () {
                   final nav = Navigator.of(context);
-                  await context.read<PlayerProvider>().setQueue(
-                    List<Song>.from(search.songs),
-                    startIndex: 0,
-                    play: true,
+                  unawaited(
+                    context.read<PlayerProvider>().playMix(
+                      List<Song>.from(search.songs),
+                    ),
                   );
-                  if (!mounted) return;
                   nav.push(
                     MaterialPageRoute(builder: (_) => const PlayerScreen()),
                   );
@@ -1059,15 +1065,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       MaterialPageRoute(builder: (_) => const PlayerScreen()),
                     ),
                   ),
-                  onTap: () async {
+                  onTap: () {
                     final playerProv = context.read<PlayerProvider>();
                     final nav = Navigator.of(context);
-                    await playerProv.setQueue(
-                      List<Song>.from(search.songs),
-                      startIndex: i,
-                      play: true,
+                    unawaited(
+                      playerProv.setQueue(
+                        List<Song>.from(search.songs),
+                        startIndex: i,
+                        play: true,
+                      ),
                     );
-                    if (!mounted) return;
                     nav.push(
                       MaterialPageRoute(builder: (_) => const PlayerScreen()),
                     );

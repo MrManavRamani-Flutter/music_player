@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_service.dart';
@@ -18,30 +21,64 @@ class SearchResultPage {
   });
 }
 
+class CachedFeedResult {
+  final List<Song> songs;
+  final String? matchedPlaylistId;
+  final DateTime? cachedAt;
+
+  const CachedFeedResult({
+    required this.songs,
+    this.matchedPlaylistId,
+    this.cachedAt,
+  });
+
+  bool isFresh({Duration maxAge = const Duration(minutes: 10)}) {
+    if (songs.isEmpty || cachedAt == null) return false;
+    return DateTime.now().difference(cachedAt!) < maxAge;
+  }
+}
+
 class MusicRepository {
   final ApiService _api = ApiService.instance;
 
   static const String _lastQueryKey = 'last_query';
   static const String _cachedSongsKey = 'cached_default_songs';
   static const String _queryCachePrefix = 'cached_query_songs_v1_';
+  static const int _maxDiskFeedCaches = 24;
+
+  static final Map<String, CachedFeedResult> _feedMemCache = {};
 
   List<Song> _parseSongsList(dynamic rawList) {
     if (rawList is! List) return [];
-    return rawList.map((r) {
-      final m = r is String
-          ? Map<String, dynamic>.from(jsonDecode(r) as Map)
-          : Map<String, dynamic>.from(r as Map);
-      return Song.fromJson(m);
-    }).toList();
+    final out = <Song>[];
+    for (final r in rawList) {
+      try {
+        final m = r is String
+            ? Map<String, dynamic>.from(jsonDecode(r) as Map)
+            : Map<String, dynamic>.from(r as Map);
+        out.add(Song.fromJson(m));
+      } catch (_) {}
+    }
+    return out;
   }
 
-  /// Searches songs with 1-based pagination and automatic Playlist + Suggestions
-  /// fallback so chart/mood tabs (like "India Superhits Top 50", "Trending Today")
-  /// always return 10–20+ songs instead of 0 or 1.
+  bool _looksPlaylistLikeQuery(String q) {
+    final lower = q.trim().toLowerCase();
+    return lower.contains('top ') ||
+        lower.contains('best of') ||
+        lower.contains('superhits') ||
+        lower.contains('trending today') ||
+        lower.contains('non-stop') ||
+        lower.contains('mix');
+  }
+
+  /// Searches songs with 1-based pagination and parallel Playlist resolution
+  /// so chart/mood tabs (like "India Superhits Top 50", "Trending Today")
+  /// return 20 songs quickly without slow sequential round-trips.
   Future<Result<SearchResultPage>> searchSongsRich(
     String q, {
     int page = 1,
-    int limit = 10,
+    int limit = 20,
     String? playlistId,
     CancelToken? cancelToken,
     void Function(ApiProgress progress)? onProgress,
@@ -72,6 +109,19 @@ class MusicRepository {
       );
     }
 
+    // For curated chart/playlist queries on page 1, prefetch playlist search
+    // in parallel with song search to eliminate sequential latency.
+    Future<Result<Map<String, dynamic>>>? parallelPlaylistSearch;
+    if (page <= 1 && _looksPlaylistLikeQuery(q)) {
+      parallelPlaylistSearch = _api.searchPlaylists(
+        q,
+        page: 1,
+        limit: 3,
+        cancelToken: cancelToken,
+        useCache: useCache,
+      );
+    }
+
     final res = await _api.searchSongs(
       q,
       page: page,
@@ -80,7 +130,25 @@ class MusicRepository {
       onProgress: onProgress,
       useCache: useCache,
     );
-    if (!res.ok) return Result.error(res.error ?? 'Unknown error');
+
+    if (!res.ok) {
+      // Fallback: if song search errored but playlist search succeeded, still recover!
+      if (parallelPlaylistSearch != null) {
+        final plRes = await parallelPlaylistSearch;
+        if (plRes.ok && plRes.value != null) {
+          final plSongs = await _extractPlaylistSongs(
+            plRes.value!,
+            cancelToken: cancelToken,
+            onProgress: onProgress,
+            useCache: useCache,
+          );
+          if (plSongs != null && plSongs.songs.isNotEmpty) {
+            return Result.success(plSongs);
+          }
+        }
+      }
+      return Result.error(res.error ?? 'Unknown error');
+    }
 
     try {
       final data = res.value!['data'];
@@ -95,48 +163,30 @@ class MusicRepository {
       var songs = _parseSongsList(rawList);
       String? resolvedPlaylistId;
 
-      // Smart fallback on page 1 when `/search/songs` returns fewer than 8 songs
-      // (common for playlist/chart names like "India Superhits Top 50" or "Trending Today")
-      if (page <= 1 && songs.length < 8) {
-        final plSearch = await _api.searchPlaylists(
-          q,
-          page: 1,
-          limit: 3,
-          cancelToken: cancelToken,
-          useCache: useCache,
-        );
+      if (page <= 1 && songs.length < 10) {
+        final plSearch =
+            await (parallelPlaylistSearch ??
+                _api.searchPlaylists(
+                  q,
+                  page: 1,
+                  limit: 3,
+                  cancelToken: cancelToken,
+                  useCache: useCache,
+                ));
         if (plSearch.ok && plSearch.value != null) {
-          final plData = plSearch.value!['data'];
-          final plResults = plData is Map
-              ? (plData['results'] as List? ?? const [])
-              : const [];
-          if (plResults.isNotEmpty && plResults.first is Map) {
-            final firstPl = Map<String, dynamic>.from(plResults.first as Map);
-            final plId = firstPl['id']?.toString();
-            if (plId != null && plId.isNotEmpty) {
-              final plDetail = await _api.getPlaylistById(
-                plId,
-                page: 1,
-                limit: 20,
-                cancelToken: cancelToken,
-                onProgress: onProgress,
-                useCache: useCache,
-              );
-              if (plDetail.ok && plDetail.value != null) {
-                final detailData = plDetail.value!['data'];
-                if (detailData is Map) {
-                  final plSongs = _parseSongsList(detailData['songs']);
-                  if (plSongs.isNotEmpty) {
-                    resolvedPlaylistId = plId;
-                    final seen = songs.map((s) => s.id).toSet();
-                    songs = [
-                      ...songs,
-                      ...plSongs.where((s) => !seen.contains(s.id)),
-                    ];
-                  }
-                }
-              }
-            }
+          final plPage = await _extractPlaylistSongs(
+            plSearch.value!,
+            cancelToken: cancelToken,
+            onProgress: onProgress,
+            useCache: useCache,
+          );
+          if (plPage != null && plPage.songs.isNotEmpty) {
+            resolvedPlaylistId = plPage.matchedPlaylistId;
+            final seen = songs.map((s) => s.id).toSet();
+            songs = [
+              ...songs,
+              ...plPage.songs.where((s) => !seen.contains(s.id)),
+            ];
           }
         }
 
@@ -167,6 +217,45 @@ class MusicRepository {
     } catch (e) {
       return Result.error('Failed to parse songs: $e');
     }
+  }
+
+  Future<SearchResultPage?> _extractPlaylistSongs(
+    Map<String, dynamic> plSearchRoot, {
+    CancelToken? cancelToken,
+    void Function(ApiProgress progress)? onProgress,
+    bool useCache = true,
+  }) async {
+    final plData = plSearchRoot['data'];
+    final plResults = plData is Map
+        ? (plData['results'] as List? ?? const [])
+        : const [];
+    if (plResults.isEmpty || plResults.first is! Map) return null;
+
+    final firstPl = Map<String, dynamic>.from(plResults.first as Map);
+    final plId = firstPl['id']?.toString();
+    if (plId == null || plId.isEmpty) return null;
+
+    final plDetail = await _api.getPlaylistById(
+      plId,
+      page: 1,
+      limit: 20,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+      useCache: useCache,
+    );
+    if (!plDetail.ok || plDetail.value == null) return null;
+    final detailData = plDetail.value!['data'];
+    if (detailData is! Map) return null;
+
+    final plSongs = _parseSongsList(detailData['songs']);
+    final total =
+        int.tryParse(detailData['songCount']?.toString() ?? '') ??
+        plSongs.length;
+    return SearchResultPage(
+      songs: plSongs,
+      total: total,
+      matchedPlaylistId: plId,
+    );
   }
 
   Future<Result<List<Song>>> searchSongs(
@@ -262,57 +351,159 @@ class MusicRepository {
     return j;
   }
 
+  String _safeCacheSlug(String query) {
+    final norm = query.trim().toLowerCase();
+    final slug = norm.replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    return '${slug}_${norm.hashCode.abs()}';
+  }
+
+  Future<Directory> _getFeedCacheDir() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/feed_cache_v1');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    return dir;
+  }
+
   Future<void> cacheDefaultSongs(List<Song> songs) async {
     if (songs.isEmpty) return;
-    final sp = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(
-      songs.take(30).map(_stripLocalPaths).toList(),
-    );
-    await sp.setString(_cachedSongsKey, encoded);
+    await cacheSongsForQuery('trending', songs);
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(
+        songs.take(20).map(_stripLocalPaths).toList(),
+      );
+      await sp.setString(_cachedSongsKey, encoded);
+    } catch (_) {}
   }
 
   Future<List<Song>> getCachedDefaultSongs() async {
+    final fileFeed = await getCachedFeedForQuery('trending');
+    if (fileFeed.songs.isNotEmpty) return fileFeed.songs;
+
     try {
       final sp = await SharedPreferences.getInstance();
       final raw = sp.getString(_cachedSongsKey);
       if (raw == null || raw.isEmpty) return [];
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map((m) => Song.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
+        return _parseSongsList(decoded);
       }
     } catch (_) {}
     return [];
   }
 
-  String _queryKey(String query) =>
-      '$_queryCachePrefix${query.trim().toLowerCase()}';
+  Future<void> cacheSongsForQuery(
+    String query,
+    List<Song> songs, {
+    String? playlistId,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || songs.isEmpty) return;
+    final norm = trimmed.toLowerCase();
+    final capped = songs.take(30).toList();
+    final now = DateTime.now();
 
-  Future<void> cacheSongsForQuery(String query, List<Song> songs) async {
-    if (query.trim().isEmpty || songs.isEmpty) return;
-    final sp = await SharedPreferences.getInstance();
-    final encoded = jsonEncode(
-      songs.take(30).map(_stripLocalPaths).toList(),
+    _feedMemCache[norm] = CachedFeedResult(
+      songs: capped,
+      matchedPlaylistId: playlistId,
+      cachedAt: now,
     );
-    await sp.setString(_queryKey(query), encoded);
+
+    try {
+      final dir = await _getFeedCacheDir();
+      final file = File('${dir.path}/${_safeCacheSlug(norm)}.json');
+      final payload = jsonEncode({
+        'cachedAt': now.millisecondsSinceEpoch,
+        'playlistId': playlistId,
+        'songs': capped.map(_stripLocalPaths).toList(),
+      });
+      await file.writeAsString(payload);
+      unawaited(_pruneFeedCacheDir(dir));
+    } catch (_) {}
+  }
+
+  Future<void> _pruneFeedCacheDir(Directory dir) async {
+    try {
+      final files = await dir
+          .list()
+          .where((e) => e is File && e.path.endsWith('.json'))
+          .cast<File>()
+          .toList();
+      if (files.length <= _maxDiskFeedCaches) return;
+      final stats = await Future.wait(
+        files.map((f) async => MapEntry(f, await f.lastModified())),
+      );
+      stats.sort((a, b) => b.value.compareTo(a.value));
+      for (var i = _maxDiskFeedCaches; i < stats.length; i++) {
+        await stats[i].key.delete();
+      }
+    } catch (_) {}
+  }
+
+  Future<CachedFeedResult> getCachedFeedForQuery(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const CachedFeedResult(songs: []);
+    final norm = trimmed.toLowerCase();
+
+    final mem = _feedMemCache[norm];
+    if (mem != null && mem.songs.isNotEmpty) {
+      return mem;
+    }
+
+    try {
+      final dir = await _getFeedCacheDir();
+      final file = File('${dir.path}/${_safeCacheSlug(norm)}.json');
+      if (await file.exists()) {
+        final raw = await file.readAsString();
+        if (raw.isNotEmpty) {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            final songs = _parseSongsList(decoded['songs']);
+            if (songs.isNotEmpty) {
+              final ms = decoded['cachedAt'] as int?;
+              final plId = decoded['playlistId']?.toString();
+              final res = CachedFeedResult(
+                songs: songs,
+                matchedPlaylistId: (plId != null && plId.isNotEmpty)
+                    ? plId
+                    : null,
+                cachedAt: ms != null
+                    ? DateTime.fromMillisecondsSinceEpoch(ms)
+                    : null,
+              );
+              _feedMemCache[norm] = res;
+              return res;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Migrate & clean legacy SharedPreferences entry if present so startup prefs stay slim
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final legacyKey = '$_queryCachePrefix$norm';
+      final raw = sp.getString(legacyKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        await sp.remove(legacyKey);
+        if (decoded is List) {
+          final songs = _parseSongsList(decoded);
+          if (songs.isNotEmpty) {
+            unawaited(cacheSongsForQuery(trimmed, songs));
+            return CachedFeedResult(songs: songs);
+          }
+        }
+      }
+    } catch (_) {}
+
+    return const CachedFeedResult(songs: []);
   }
 
   Future<List<Song>> getCachedSongsForQuery(String query) async {
-    if (query.trim().isEmpty) return [];
-    try {
-      final sp = await SharedPreferences.getInstance();
-      final raw = sp.getString(_queryKey(query));
-      if (raw == null || raw.isEmpty) return [];
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        return decoded
-            .whereType<Map>()
-            .map((m) => Song.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
-      }
-    } catch (_) {}
-    return [];
+    final res = await getCachedFeedForQuery(query);
+    return res.songs;
   }
 }

@@ -139,15 +139,27 @@ This document records every technical issue encountered in this repository along
 - **Android Hardware Volume Sync (`MainActivity.java`)**: Physical volume key presses didn't live-update the Flutter slider on Android. **Fix**: Added a `Settings.System.CONTENT_URI` `ContentObserver` emitting `onVolumeChanged` + Ear Care headphone clamping.
 - **SongTile Dynamic Type Overflow, Blank Search Clear & Unbounded Storage**: Fixed `SizedBox(height: 76)` overflow via `ConstrainedBox(minHeight: 74)`, made `SearchProvider.clearSearch()` reload Trending feed, pruned `_songsById` persistence to active favorites/recent/offline tracks, and synced dynamic bottom padding via `ThemeProvider.navCollapsed`.
 
+### Issue F: Play Mix Song-Change Freeze, Inconsistent Startup Speed & Android UI Jank
+- **"Play Mix" Locked Next / Previous / Song Switching (`await _player.play()` Deadlock)**:
+  - **Root Cause**: In `just_audio` on Android (`AudioPlayer.java`), `play()` completes its Future only when playback finishes, pauses, or stops — NOT when audio begins playing. Awaiting `_playWithSoftFade()` (`await _player.play()`) inside `PlayerProvider.setQueue` and `playAtIndex` left `loading = true` for the entire song, froze `Navigator.push(PlayerScreen)`, and disabled Next/Prev buttons (`if (loading) return` / `provider.loading ? null`). Additionally, when any track hit a 403/404 CDN error, ExoPlayer dropped to `ProcessingState.idle` where `seekTo(index)` silently no-oped, locking track changes until app restart.
+  - **Solution**: Stopped awaiting `_player.play()` (`_startPlaybackNonBlocking()`), added monotonic `_playbackRequestId` cancellation guard across async playback calls, added `PlayerProvider.playMix()` (shuffled mix queue with immediate `PlayerScreen` navigation), tuned `playAtIndex` to rebuild `_player.setAudioSources` whenever `_player.processingState == ProcessingState.idle` or lengths mismatch, subscribed to `_player.errorStream` with automatic URL refresh (`getSongById`), lower-bitrate fallback (`160`/`96`), and auto-skip recovery (up to 3 hops). Removed `loading` lockouts on Next/Prev buttons in `PlayerScreen`.
+- **Inconsistent Song Startup Latency ("Fast Sometimes, Slow Sometimes")**:
+  - **Root Cause**: `AndroidLoadControl` defaulted to `2500ms` playback buffer (`5000ms` rebuffer), `smoothFadeIn` started at `0.08` (8% nearly inaudible), `MainActivity.applyAndroidRoute` unconditionally toggled `AudioManager` modes, and `LibraryProvider.syncDefaultTrendingOffline` ran 2 concurrent MP3 downloads starving playback bandwidth.
+  - **Solution**: Tuned `AndroidLoadControl` (`550ms` initial / `1100ms` rebuffer) + `DarwinLoadControl(automaticallyWaitsToMinimizeStalling: false)`, raised soft fade floor to `42%` target over `240ms`, skipped redundant `AudioManager` resets in `auto` mode, and switched trending auto-sync to 1 gentle worker that yields briefly (`pauseTrendingBrieflyForPlayback`) when user starts streaming.
+- **Slow Android Data Loading & Main-Thread UI Jank**:
+  - **Root Cause**: `SplashScreen` initialized providers sequentially and woke the API last; `SearchProvider.loadLocalCache()` showed Trending songs under a restored non-trending `last_query`; `SharedPreferences` stored bulky 30-song query caches; `MusicRepository.searchSongsRich` ran up to 5 sequential HTTP requests (`limit: 10` -> playlists -> details -> suggestions -> page 2); and `SongArtwork` / `LibraryProvider` / `DownloadsBody` ran synchronous `File.existsSync()` / `file.length()` on every rebuild while unthrottled download progress rebuilt the entire `IndexedStack`.
+  - **Solution**: Parallelized `SplashScreen` boot steps (`warmUp()` first, 450ms floor), moved per-query feeds to `feed_cache_v1` JSON files with 10-min freshness TTL (`CachedFeedResult`) + Quick Picks background pre-warming, fetched 20 tracks + parallel playlist search on Page 1, removed `existsSync()` from `SongArtwork.build()` & `LibraryProvider` lookups, added `cacheWidth`/`memCacheWidth` thumbnail resizing, cached offline file sizes in memory, throttled download progress notifications (`>= 2%` or `>= 140ms`), and avoided same-title download path collisions.
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced
 
 ### Active & Added Features
-- Musical animated `SplashScreen` with 4 real startup steps (`0% → 100%`) and non-blocking `HomeScreen` background sync.
+- Musical animated `SplashScreen` with parallelized 3-step startup (`0% → 100%`) + early API warmup and non-blocking `HomeScreen` background sync.
 - 4-tab Neon Concert Shell (`Discover`, `Playlists`, `Favorites`, `Offline`), 2-column `PlaylistsHubView`, and `SettingsScreen` with 4 live **Concert Theme Presets**, **AMOLED Pure Black** mode, **Audio Quality** (`320`/`160`/`96 kbps`), and storage/cache management.
 - Separate **Downloading (Active Queue)** and **Downloaded (Completed)** lists in Offline Vault, plus persistent **Stop / Resume Auto-Download** toggles.
-- 1-based progressive `SearchProvider` (10 → 20 initial songs + infinite scroll / Load More + Playlist/Suggestions enrichment).
+- Fast 1-based progressive `SearchProvider` (single-roundtrip 20-song fetch + parallel Playlist/Suggestions enrichment + Quick Picks pre-warming + file-backed 10-min TTL feed cache).
+- **Resilient Queue & True Shuffled Play Mix (`PlayerProvider.playMix`)**: Instant UI navigation, non-blocking playback startup, fast `AndroidLoadControl` (`550ms` start buffer), monotonic request cancellation, `idle` recovery, and automatic expired-URL refresh / quality fallback / skip recovery.
 - Real byte-level API & download progress percentages (`ApiProgress` + `DownloadService`).
 - Permanent offline storage (`Documents/MusicDownloads/`: `.mp3` + `thumbs/*.jpg` + `lyrics` + `offline_catalog_v1.json`) with zero re-downloads and offline hydration across UI.
 - Priority Favorites (`FavoritesScreen` + Home top strip) & 3-play auto-download.

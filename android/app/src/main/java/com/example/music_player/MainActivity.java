@@ -22,6 +22,7 @@ public class MainActivity extends AudioServiceActivity {
     private static final String CHANNEL = "com.example.music_player/audio_route";
     private String currentMode = "auto";
     private String selectedDeviceId = "";
+    private boolean speakerOverrideApplied = false;
     private Equalizer softEqualizer;
     private int lastAudioSessionId = -1;
     private MethodChannel routeChannel;
@@ -170,6 +171,7 @@ public class MainActivity extends AudioServiceActivity {
             audioManager.stopBluetoothSco();
             audioManager.setBluetoothScoOn(false);
             audioManager.setSpeakerphoneOn(true);
+            speakerOverrideApplied = true;
             return;
         }
 
@@ -178,14 +180,20 @@ public class MainActivity extends AudioServiceActivity {
                 for (AudioDeviceInfo d : audioManager.getAvailableCommunicationDevices()) {
                     if (String.valueOf(d.getId()).equals(deviceId)) {
                         audioManager.setCommunicationDevice(d);
+                        speakerOverrideApplied = true;
                         return;
                     }
                 }
             }
-            audioManager.clearCommunicationDevice();
+            if (speakerOverrideApplied) {
+                audioManager.clearCommunicationDevice();
+            }
         }
-        audioManager.setSpeakerphoneOn(false);
-        audioManager.setMode(AudioManager.MODE_NORMAL);
+        if (speakerOverrideApplied) {
+            audioManager.setSpeakerphoneOn(false);
+            audioManager.setMode(AudioManager.MODE_NORMAL);
+            speakerOverrideApplied = false;
+        }
     }
 
     private Map<String, Object> getRouteInfo(AudioManager audioManager) {

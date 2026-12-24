@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -29,18 +29,18 @@ class DownloadScreen extends StatelessWidget {
         actions: [
           if (songs.isNotEmpty)
             TextButton.icon(
-              onPressed: () async {
+              onPressed: () {
                 final nav = Navigator.of(context);
-                await context.read<PlayerProvider>().setQueue(
-                  List<Song>.from(songs),
-                  startIndex: 0,
-                  play: true,
+                unawaited(
+                  context.read<PlayerProvider>().setQueue(
+                    List<Song>.from(songs),
+                    startIndex: 0,
+                    play: true,
+                  ),
                 );
-                if (context.mounted) {
-                  nav.push(
-                    MaterialPageRoute(builder: (_) => const PlayerScreen()),
-                  );
-                }
+                nav.push(
+                  MaterialPageRoute(builder: (_) => const PlayerScreen()),
+                );
               },
               icon: const Icon(Icons.play_arrow_rounded),
               label: const Text('Play All'),
@@ -84,15 +84,16 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     return '${mb.toStringAsFixed(1)} MB';
   }
 
-  Future<void> _playOfflineQueue(List<Song> catalog, int startIndex) async {
+  void _playOfflineQueue(List<Song> catalog, int startIndex) {
     final player = context.read<PlayerProvider>();
     final nav = Navigator.of(context);
-    await player.setQueue(
-      List<Song>.from(catalog),
-      startIndex: startIndex,
-      play: true,
+    unawaited(
+      player.setQueue(
+        List<Song>.from(catalog),
+        startIndex: startIndex,
+        play: true,
+      ),
     );
-    if (!mounted) return;
     nav.push(MaterialPageRoute(builder: (_) => const PlayerScreen()));
   }
 
@@ -516,21 +517,15 @@ class _DownloadsBodyState extends State<DownloadsBody> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  FutureBuilder<int>(
-                    future: library.getTotalOfflineBytes(),
-                    builder: (_, snap) {
-                      final sizeStr = snap.hasData
-                          ? ' • ${_readableSize(snap.data!)}'
-                          : '';
-                      return Text(
-                        '${songs.length} Offline Tracks$sizeStr',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white70,
-                        ),
-                      );
-                    },
+                  Text(
+                    library.totalOfflineBytes > 0
+                        ? '${songs.length} Offline Tracks • ${_readableSize(library.totalOfflineBytes)}'
+                        : '${songs.length} Offline Tracks',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white70,
+                    ),
                   ),
                   FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
@@ -559,7 +554,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
         final isCurrent =
             player.current?.id == s.id ||
             player.current?.localPath == s.localPath;
-        final file = s.localPath != null ? File(s.localPath!) : null;
+        final sizeBytes = library.fileSizeFor(s.localPath);
         final hasLyrics = s.lyrics != null && s.lyrics!.isNotEmpty;
 
         return Container(
@@ -616,19 +611,13 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                   ),
                 Row(
                   children: [
-                    if (file != null)
-                      FutureBuilder<int>(
-                        future: file.length(),
-                        builder: (_, snap) {
-                          if (!snap.hasData) return const SizedBox();
-                          return Text(
-                            _readableSize(snap.data!),
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 11,
-                            ),
-                          );
-                        },
+                    if (sizeBytes != null && sizeBytes > 0)
+                      Text(
+                        _readableSize(sizeBytes),
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                        ),
                       ),
                     if (hasLyrics) ...[
                       const SizedBox(width: 8),

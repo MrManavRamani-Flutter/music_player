@@ -33,9 +33,9 @@ class ApiService {
     _dio = Dio(
       BaseOptions(
         baseUrl: _base,
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 25),
-        sendTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 14),
+        sendTimeout: const Duration(seconds: 8),
         persistentConnection: true,
         headers: const {
           'Accept': 'application/json',
@@ -52,6 +52,7 @@ class ApiService {
   late final Dio _dio;
 
   final Map<String, _CacheEntry> _memoryCache = {};
+  static const int _maxCacheEntries = 80;
   static const Duration _defaultCacheTtl = Duration(minutes: 15);
 
   String _cacheKey(String path, Map<String, dynamic>? query) {
@@ -191,6 +192,10 @@ class ApiService {
 
         if (parsed != null) {
           if (useCache && _hasNonEmptyPayload(parsed)) {
+            if (_memoryCache.length >= _maxCacheEntries &&
+                !_memoryCache.containsKey(key)) {
+              _memoryCache.remove(_memoryCache.keys.first);
+            }
             _memoryCache[key] = _CacheEntry(
               parsed,
               DateTime.now().add(cacheTtl),
@@ -208,7 +213,7 @@ class ApiService {
 
         if (attempt < retries && _shouldRetry(e)) {
           attempt++;
-          final delay = Duration(milliseconds: 350 * attempt);
+          final delay = Duration(milliseconds: 250 * attempt);
           _logError(
             'Retrying ($attempt/$retries) after ${delay.inMilliseconds}ms: ${e.message}',
           );

@@ -151,9 +151,10 @@ class DownloadService {
                 final p = song.localPath;
                 if (p != null &&
                     diskPaths.contains(p) &&
-                    File(p).lengthSync() > 1024) {
+                    await File(p).length() > 1024) {
                   if (song.localImagePath != null &&
-                      !File(song.localImagePath!).existsSync()) {
+                      song.localImagePath!.isNotEmpty &&
+                      !await File(song.localImagePath!).exists()) {
                     song = song.copyWith(localImagePath: '');
                   }
                   catalog.add(song);
@@ -170,7 +171,7 @@ class DownloadService {
 
     bool addedLegacy = false;
     for (final f in filesOnDisk) {
-      if (!seenPaths.contains(f.path) && f.lengthSync() > 1024) {
+      if (!seenPaths.contains(f.path) && await f.length() > 1024) {
         final name = f.uri.pathSegments.last
             .replaceAll(RegExp(r'\.mp3$', caseSensitive: false), '');
         catalog.add(
@@ -617,7 +618,16 @@ class DownloadService {
     try {
       final folder = await getMusicDirectory();
       final safeName = sanitizeFileName(song.name);
-      final savePath = '${folder.path}/$safeName.mp3';
+      var savePath = '${folder.path}/$safeName.mp3';
+      if (song.id.isNotEmpty) {
+        final occupiedByOther = catalog.any(
+          (s) => s.localPath == savePath && s.id.isNotEmpty && s.id != song.id,
+        );
+        if (occupiedByOther) {
+          final shortId = sanitizeFileName(song.id);
+          savePath = '${folder.path}/${safeName}_$shortId.mp3';
+        }
+      }
 
       await _downloadWithResume(
         audioUrl,

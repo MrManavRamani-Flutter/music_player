@@ -28,9 +28,9 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<double> _scaleAnim;
   late final Animation<double> _fadeAnim;
 
-  double _progress = 0.08;
+  double _progress = 0.10;
   int _stepIndex = 1;
-  static const int _totalSteps = 4;
+  static const int _totalSteps = 3;
   String _statusText = 'Starting Friend Music...';
 
   @override
@@ -95,54 +95,40 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _runStartupSteps() async {
     final stopwatch = Stopwatch()..start();
 
-    // Step 1: Theme & background audio engine
-    _updateStep(1, 0.25, 'Initializing theme & audio engine...');
-    try {
-      await context.read<ThemeProvider>().init().timeout(
-        const Duration(seconds: 2),
-      );
-    } catch (_) {}
-    await _initBackgroundAudioSafely();
-    if (!mounted) return;
-
-    // Step 2: Audio & Bluetooth routing setup
-    _updateStep(2, 0.50, 'Setting up Bluetooth & audio output...');
-    try {
-      await AudioRouteService.instance
-          .init()
-          .timeout(const Duration(seconds: 2));
-    } catch (e) {
-      debugPrint('AudioRouteService init error: $e');
-    }
-    if (!mounted) return;
-
-    // Step 3: Load offline downloads, play counts & priority favorites
-    _updateStep(3, 0.75, 'Loading offline songs & favorites...');
-    try {
-      await context
-          .read<LibraryProvider>()
-          .init()
-          .timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('LibraryProvider init error: $e');
-    }
-    if (!mounted) return;
-
-    // Step 4: Load cached songs from SharedPreferences + ping backend warmup (non-blocking)
-    _updateStep(4, 1.0, 'Preparing your music feed...');
+    // Wake backend immediately in parallel while local providers initialize
     ApiService.instance.warmUp();
-    try {
-      await context
-          .read<SearchProvider>()
-          .loadLocalCache()
-          .timeout(const Duration(seconds: 2));
-    } catch (e) {
-      debugPrint('SearchProvider cache error: $e');
-    }
+
+    final themeProv = context.read<ThemeProvider>();
+    final libraryProv = context.read<LibraryProvider>();
+    final searchProv = context.read<SearchProvider>();
+
+    // Step 1: Parallel boot for theme + audio engine + Bluetooth routing
+    _updateStep(1, 0.30, 'Starting audio engine & theme...');
+    await Future.wait([
+      themeProv.init().timeout(const Duration(seconds: 2)).catchError((_) {}),
+      _initBackgroundAudioSafely(),
+      AudioRouteService.instance
+          .init()
+          .timeout(const Duration(seconds: 2))
+          .catchError((_) {}),
+    ]);
     if (!mounted) return;
 
-    // Keep splash visible briefly (1s total minimum) so progress 100% is clear
-    const minVisible = Duration(milliseconds: 950);
+    // Step 2: Parallel disk hydration for offline library + cached feed
+    _updateStep(2, 0.72, 'Loading offline songs & cached feed...');
+    await Future.wait([
+      libraryProv.init().timeout(const Duration(seconds: 3)).catchError((_) {}),
+      searchProv
+          .loadLocalCache()
+          .timeout(const Duration(seconds: 2))
+          .catchError((_) {}),
+    ]);
+    if (!mounted) return;
+
+    // Step 3: Enter HomeScreen immediately
+    _updateStep(3, 1.0, 'Ready to play...');
+
+    const minVisible = Duration(milliseconds: 450);
     final elapsed = stopwatch.elapsed;
     if (elapsed < minVisible) {
       await Future<void>.delayed(minVisible - elapsed);
@@ -151,7 +137,7 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 350),
+        transitionDuration: const Duration(milliseconds: 280),
         pageBuilder: (_, _, _) => const HomeScreen(),
         transitionsBuilder: (_, anim, _, child) =>
             FadeTransition(opacity: anim, child: child),
@@ -332,7 +318,7 @@ class _SplashScreenState extends State<SplashScreen>
                                   Align(
                                     alignment: Alignment.centerLeft,
                                     child: Text(
-                                      'Step $_stepIndex of $_totalSteps • Opening in ~1–2s',
+                                      'Step $_stepIndex of $_totalSteps • Launching fast...',
                                       style: const TextStyle(
                                         fontSize: 11,
                                         color: Colors.white54,

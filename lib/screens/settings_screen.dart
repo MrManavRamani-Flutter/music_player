@@ -351,27 +351,21 @@ class SettingsScreen extends StatelessWidget {
             _glassCard(
               child: Column(
                 children: [
-                  FutureBuilder<int>(
-                    future: library.getTotalOfflineBytes(),
-                    builder: (_, snap) {
-                      final sizeText = snap.hasData
-                          ? _readableSize(snap.data!)
-                          : 'Calculating...';
-                      return ListTile(
-                        leading: const Icon(
-                          Icons.sd_storage_rounded,
-                          color: Colors.amberAccent,
-                        ),
-                        title: const Text('Offline Storage Used'),
-                        subtitle: Text(
-                          '${library.downloadedSongs.length} tracks • $sizeText (permanent)',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.white60,
-                          ),
-                        ),
-                      );
-                    },
+                  ListTile(
+                    leading: const Icon(
+                      Icons.sd_storage_rounded,
+                      color: Colors.amberAccent,
+                    ),
+                    title: const Text('Offline Storage Used'),
+                    subtitle: Text(
+                      library.totalOfflineBytes > 0
+                          ? '${library.downloadedSongs.length} tracks • ${_readableSize(library.totalOfflineBytes)} (permanent)'
+                          : '${library.downloadedSongs.length} tracks (permanent)',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
                   ),
                   const Divider(color: Colors.white12, height: 1),
                   ListTile(

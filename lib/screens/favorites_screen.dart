@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -29,18 +30,18 @@ class FavoritesScreen extends StatelessWidget {
         actions: [
           if (favs.isNotEmpty)
             TextButton.icon(
-              onPressed: () async {
+              onPressed: () {
                 final nav = Navigator.of(context);
-                await context.read<PlayerProvider>().setQueue(
-                  List<Song>.from(favs),
-                  startIndex: 0,
-                  play: true,
+                unawaited(
+                  context.read<PlayerProvider>().setQueue(
+                    List<Song>.from(favs),
+                    startIndex: 0,
+                    play: true,
+                  ),
                 );
-                if (context.mounted) {
-                  nav.push(
-                    MaterialPageRoute(builder: (_) => const PlayerScreen()),
-                  );
-                }
+                nav.push(
+                  MaterialPageRoute(builder: (_) => const PlayerScreen()),
+                );
               },
               icon: const Icon(Icons.play_arrow_rounded),
               label: const Text('Play All'),
@@ -168,20 +169,20 @@ class FavoritesBody extends StatelessWidget {
                     itemBuilder: (_, ri) {
                       final rs = recents[ri];
                       return InkWell(
-                        onTap: () async {
+                        onTap: () {
                           final nav = Navigator.of(context);
-                          await context.read<PlayerProvider>().setQueue(
-                            List<Song>.from(recents),
-                            startIndex: ri,
-                            play: true,
+                          unawaited(
+                            context.read<PlayerProvider>().setQueue(
+                              List<Song>.from(recents),
+                              startIndex: ri,
+                              play: true,
+                            ),
                           );
-                          if (context.mounted) {
-                            nav.push(
-                              MaterialPageRoute(
-                                builder: (_) => const PlayerScreen(),
-                              ),
-                            );
-                          }
+                          nav.push(
+                            MaterialPageRoute(
+                              builder: (_) => const PlayerScreen(),
+                            ),
+                          );
                         },
                         borderRadius: BorderRadius.circular(12),
                         child: SizedBox(
@@ -238,20 +239,18 @@ class FavoritesBody extends StatelessWidget {
                           ),
                           minimumSize: const Size(0, 32),
                         ),
-                        onPressed: () async {
+                        onPressed: () {
                           final nav = Navigator.of(context);
-                          await context.read<PlayerProvider>().setQueue(
-                            List<Song>.from(favs),
-                            startIndex: 0,
-                            play: true,
+                          unawaited(
+                            context.read<PlayerProvider>().playMix(
+                              List<Song>.from(favs),
+                            ),
                           );
-                          if (context.mounted) {
-                            nav.push(
-                              MaterialPageRoute(
-                                builder: (_) => const PlayerScreen(),
-                              ),
-                            );
-                          }
+                          nav.push(
+                            MaterialPageRoute(
+                              builder: (_) => const PlayerScreen(),
+                            ),
+                          );
                         },
                         icon: const Icon(Icons.play_arrow_rounded, size: 17),
                         label: const Text(
@@ -312,18 +311,18 @@ class FavoritesBody extends StatelessWidget {
                     );
                   }
                 },
-          onTap: () async {
+          onTap: () {
             final nav = Navigator.of(context);
-            await context.read<PlayerProvider>().setQueue(
-              List<Song>.from(favs),
-              startIndex: i,
-              play: true,
+            unawaited(
+              context.read<PlayerProvider>().setQueue(
+                List<Song>.from(favs),
+                startIndex: i,
+                play: true,
+              ),
             );
-            if (context.mounted) {
-              nav.push(
-                MaterialPageRoute(builder: (_) => const PlayerScreen()),
-              );
-            }
+            nav.push(
+              MaterialPageRoute(builder: (_) => const PlayerScreen()),
+            );
           },
         );
       },
