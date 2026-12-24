@@ -150,6 +150,11 @@ This document records every technical issue encountered in this repository along
   - **Root Cause**: `SplashScreen` initialized providers sequentially and woke the API last; `SearchProvider.loadLocalCache()` showed Trending songs under a restored non-trending `last_query`; `SharedPreferences` stored bulky 30-song query caches; `MusicRepository.searchSongsRich` ran up to 5 sequential HTTP requests (`limit: 10` -> playlists -> details -> suggestions -> page 2); and `SongArtwork` / `LibraryProvider` / `DownloadsBody` ran synchronous `File.existsSync()` / `file.length()` on every rebuild while unthrottled download progress rebuilt the entire `IndexedStack`.
   - **Solution**: Parallelized `SplashScreen` boot steps (`warmUp()` first, 450ms floor), moved per-query feeds to `feed_cache_v1` JSON files with 10-min freshness TTL (`CachedFeedResult`) + Quick Picks background pre-warming, fetched 20 tracks + parallel playlist search on Page 1, removed `existsSync()` from `SongArtwork.build()` & `LibraryProvider` lookups, added `cacheWidth`/`memCacheWidth` thumbnail resizing, cached offline file sizes in memory, throttled download progress notifications (`>= 2%` or `>= 140ms`), and avoided same-title download path collisions.
 
+### Issue G: Android 13–15 Release APK `AudioService` `IllegalArgumentException` (Missing Notification/CustomAction Icons)
+- **Error**: `java.lang.IllegalArgumentException: You must specify an icon resource id to build a CustomAction` inside `com.ryanheise.audioservice.AudioService` on Android 13+ release builds.
+- **Root Cause**: `audio_service` resolves `@drawable/audio_service_*` media control icons at runtime via `getResources().getIdentifier(...)`. Android R8 resource shrinking in release builds removed unreferenced `audio_service_*` PNG drawables, causing `PlaybackStateCompat.CustomAction` and lock-screen/Bluetooth media notifications to fail on Android 13–15.
+- **Solution**: Added `android/app/src/main/res/raw/keep.xml` (`tools:keep="@drawable/audio_service_*,@drawable/ic_notification,@mipmap/ic_launcher,@mipmap/launcher_icon"`) to preserve all media control and launcher icons in R8 release builds.
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced
