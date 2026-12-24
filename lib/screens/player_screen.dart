@@ -46,9 +46,11 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   // Embedded Instagram-style swipeable Original karaoke lyrics state
   List<LrcLine> _lyricsLines = const [];
+  String? _rawLyricsText;
   bool _lyricsLoading = false;
   String? _loadedSongKey;
   int _lastScrolledLyricIdx = -1;
+  int _syncOffsetMs = 0;
   final Map<int, GlobalKey> _lyricKeys = {};
   String? _paletteSongKey;
   AdaptivePalette? _dynamicPalette;
@@ -126,8 +128,26 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
 
     _durationSub?.cancel();
-    _durationSub = audio.durationStream.listen((_) {
-      if (mounted) setState(() {});
+    _durationSub = audio.durationStream.listen((dur) {
+      if (!mounted) return;
+      if (dur != null &&
+          dur.inSeconds > 12 &&
+          _rawLyricsText != null &&
+          _lyricsLines.isNotEmpty &&
+          _lyricsLines.first.isEstimated) {
+        final reparsed = LyricsService.instance.parseLines(
+          _rawLyricsText!,
+          totalDurationSeconds: dur.inSeconds,
+        );
+        if (mounted) {
+          setState(() {
+            _lyricsLines = reparsed;
+            _lastScrolledLyricIdx = -1;
+          });
+          return;
+        }
+      }
+      setState(() {});
     });
   }
 
@@ -148,7 +168,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     _loadedSongKey = key;
     _lyricKeys.clear();
     _lyricsLines = const [];
+    _rawLyricsText = null;
     _lastScrolledLyricIdx = -1;
+    _syncOffsetMs = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadOriginalLyrics(song);
     });
@@ -157,10 +179,16 @@ class _PlayerScreenState extends State<PlayerScreen>
   Future<void> _loadOriginalLyrics(Song song) async {
     setState(() => _lyricsLoading = true);
 
-    final raw = await LyricsService.instance.resolveLyricsForSong(song);
+    final offsetFuture = LyricsService.instance.getOffsetMsForSong(song);
+    final rawFuture = LyricsService.instance.resolveLyricsForSong(song);
+    final results = await Future.wait([rawFuture, offsetFuture]);
     if (!mounted) return;
 
-    final durSecs = song.duration ?? context.read<PlayerProvider>().audio.duration?.inSeconds;
+    final raw = results[0] as String?;
+    final offsetMs = results[1] as int;
+
+    final durSecs =
+        song.duration ?? context.read<PlayerProvider>().audio.duration?.inSeconds;
     final parsed = (raw != null && raw.trim().isNotEmpty)
         ? LyricsService.instance.parseLines(raw, totalDurationSeconds: durSecs)
         : const <LrcLine>[];
@@ -168,9 +196,20 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lyricKeys.clear();
     _lastScrolledLyricIdx = -1;
     setState(() {
+      _rawLyricsText = raw;
+      _syncOffsetMs = offsetMs;
       _lyricsLines = parsed;
       _lyricsLoading = false;
     });
+  }
+
+  Future<void> _nudgeSyncOffset(Song song, int deltaMs) async {
+    final next = deltaMs == 0 ? 0 : (_syncOffsetMs + deltaMs).clamp(-10000, 10000);
+    setState(() {
+      _syncOffsetMs = next;
+      _lastScrolledLyricIdx = -1;
+    });
+    await LyricsService.instance.setOffsetMsForSong(song, next);
   }
 
   Future<void> _copyLyrics(Song song) async {
@@ -187,15 +226,35 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   void _scrollLyricToCenter(int activeIdx) {
     if (activeIdx < 0 || activeIdx == _lastScrolledLyricIdx) return;
-    _lastScrolledLyricIdx = activeIdx;
+
     final ctx = _lyricKeys[activeIdx]?.currentContext;
     if (ctx != null) {
+      _lastScrolledLyricIdx = activeIdx;
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.36,
-        duration: const Duration(milliseconds: 360),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
+      return;
+    }
+
+    // Off-screen fallback: when swiping from Vinyl page mid-song or seeking far,
+    // scroll ListView toward estimated row offset first so widget builds on next frame.
+    if (_lyricsScrollCtrl.hasClients) {
+      final pos = _lyricsScrollCtrl.position;
+      final avgItemExtent = _lyricsLines.isNotEmpty
+          ? ((pos.maxScrollExtent + pos.viewportDimension) / _lyricsLines.length)
+                .clamp(42.0, 96.0)
+          : 54.0;
+      final targetOffset =
+          (activeIdx * avgItemExtent - pos.viewportDimension * 0.35).clamp(
+            0.0,
+            pos.maxScrollExtent,
+          );
+      if ((pos.pixels - targetOffset).abs() > 24) {
+        _lyricsScrollCtrl.jumpTo(targetOffset);
+      }
     }
   }
 
@@ -877,7 +936,12 @@ class _PlayerScreenState extends State<PlayerScreen>
 
                       return PageView(
                         controller: _pageController,
-                        onPageChanged: (i) => setState(() => _pageIndex = i),
+                        onPageChanged: (i) {
+                          setState(() {
+                            _pageIndex = i;
+                            if (i == 1) _lastScrolledLyricIdx = -1;
+                          });
+                        },
                         children: [playerStage, lyricsPage],
                       );
                     },
@@ -934,8 +998,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     final hasTimestamps = _lyricsLines.any((l) => l.timestamp != null);
     final isAutoTimed = _lyricsLines.isNotEmpty && _lyricsLines.first.isEstimated;
 
-    final statusAndActions = Row(
-      mainAxisSize: MainAxisSize.min,
+    final statusAndActions = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      runSpacing: 4,
       children: [
         if (_lyricsLines.isNotEmpty)
           Container(
@@ -958,11 +1024,69 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
             ),
           ),
+        if (_lyricsLines.isNotEmpty && hasTimestamps)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  onTap: () => _nudgeSyncOffset(song, -500),
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    child: Text(
+                      '-0.5s',
+                      style: TextStyle(fontSize: 10, color: Colors.white70),
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: _syncOffsetMs != 0
+                      ? () => _nudgeSyncOffset(song, 0)
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      _syncOffsetMs == 0
+                          ? 'Sync'
+                          : '${_syncOffsetMs > 0 ? '+' : ''}${(_syncOffsetMs / 1000).toStringAsFixed(1)}s',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: _syncOffsetMs != 0
+                            ? Colors.amberAccent
+                            : Colors.white70,
+                      ),
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _nudgeSyncOffset(song, 500),
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    child: Text(
+                      '+0.5s',
+                      style: TextStyle(fontSize: 10, color: Colors.white70),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (_lyricsLines.isNotEmpty)
           IconButton(
             visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             tooltip: 'Copy Lyrics',
-            icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white70),
+            icon: const Icon(Icons.copy_rounded, size: 16, color: Colors.white70),
             onPressed: () => _copyLyrics(song),
           ),
       ],
@@ -1005,27 +1129,26 @@ class _PlayerScreenState extends State<PlayerScreen>
         : StreamBuilder<Duration>(
             stream: provider.audio.positionStream,
             builder: (_, snap) {
-              final pos = snap.data ?? provider.audio.position;
-              int activeIdx = -1;
-              if (hasTimestamps) {
-                for (var i = 0; i < _lyricsLines.length; i++) {
-                  final ts = _lyricsLines[i].timestamp;
-                  if (ts != null && pos >= ts) {
-                    activeIdx = i;
-                  }
-                }
-                if (activeIdx >= 0) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _scrollLyricToCenter(activeIdx);
-                  });
-                }
+              final pos = snap.data ?? provider.displayPosition;
+              final effectivePosMs = pos.inMilliseconds + _syncOffsetMs + 150;
+              final activeIdx = hasTimestamps
+                  ? LyricsService.instance.activeLineIndex(
+                      _lyricsLines,
+                      pos,
+                      syncOffsetMs: _syncOffsetMs,
+                    )
+                  : -1;
+              if (activeIdx >= 0) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _scrollLyricToCenter(activeIdx);
+                });
               }
 
               double fillRatio = 1.0;
               if (hasTimestamps && activeIdx >= 0) {
                 final startMs =
                     _lyricsLines[activeIdx].timestamp?.inMilliseconds ?? 0;
-                int endMs = startMs + 3800;
+                int endMs = startMs + 3600;
                 for (var j = activeIdx + 1; j < _lyricsLines.length; j++) {
                   final nextTs = _lyricsLines[j].timestamp;
                   if (nextTs != null) {
@@ -1033,9 +1156,8 @@ class _PlayerScreenState extends State<PlayerScreen>
                     break;
                   }
                 }
-                final span = (endMs - startMs).clamp(600, 15000);
-                fillRatio = ((pos.inMilliseconds - startMs) / span)
-                    .clamp(0.04, 1.0);
+                final span = (endMs - startMs).clamp(500, 12000);
+                fillRatio = ((effectivePosMs - startMs) / span).clamp(0.05, 1.0);
               }
 
               return ListView.builder(
@@ -1316,6 +1438,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               border: Border.all(color: Colors.white12),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
@@ -1350,7 +1473,6 @@ class _PlayerScreenState extends State<PlayerScreen>
                         ],
                       ),
                     ),
-                    statusAndActions,
                     TextButton.icon(
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -1369,6 +1491,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ],
                 ),
+                if (_lyricsLines.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  statusAndActions,
+                ],
               ],
             ),
           ),

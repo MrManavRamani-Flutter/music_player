@@ -77,6 +77,27 @@ void main() {
       expect(estimated.first.isEstimated, isTrue);
       expect(estimated.first.timestamp, isNotNull);
       expect(LyricsService.instance.toPlainText(estimated), plainLyrics);
+
+      // Multi-timestamp compressed LRC & [offset:ms] + activeLineIndex sync offset test
+      const compressedLrc =
+          '[offset:500]\n[00:10.00][01:00.00] Repeated chorus line\n[00:14.00] Second line';
+      final multi = LyricsService.instance.parseLines(compressedLrc);
+      expect(multi.length, 3);
+      expect(multi[0].timestamp, const Duration(milliseconds: 9500));
+      expect(multi[1].timestamp, const Duration(milliseconds: 13500));
+      expect(multi[2].timestamp, const Duration(milliseconds: 59500));
+
+      final idxNormal = LyricsService.instance.activeLineIndex(
+        multi,
+        const Duration(seconds: 13),
+      );
+      final idxBoosted = LyricsService.instance.activeLineIndex(
+        multi,
+        const Duration(seconds: 13),
+        syncOffsetMs: 500,
+      );
+      expect(idxNormal, 0);
+      expect(idxBoosted, 1);
     },
   );
 

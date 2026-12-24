@@ -160,6 +160,14 @@ This document records every technical issue encountered in this repository along
 - **Android Java Deprecation Note (`setSpeakerphoneOn`)**: Calling legacy `AudioManager` speakerphone APIs unconditionally on Android 12+ (`API 31+`) produced `javac` deprecation notes. **Solution**: Isolated legacy speaker fallback to `@SuppressWarnings("deprecation") applyLegacyRouteFallback` only when `SDK_INT < Build.VERSION_CODES.S` in `MainActivity.java`.
 - **Play Store Release Signing**: Hardcoded debug signing in `android/app/build.gradle.kts` replaced with conditional `android/key.properties` loading (`android/key.properties.example` provided; cleanly falls back to debug signing when `key.properties` is absent so CI/local sideloading never breaks).
 
+### Issue I: Lyrics Lagging Behind Song Playback ("Gana Aage, Lyrics Piche")
+- **Root Causes**:
+  1. `PlayerScreen._scrollLyricToCenter` & `SyncedLyricsSheet._maybeAutoScroll` marked `_lastScrolledLyricIdx = activeIdx` **before** checking `ctx != null` in `ListView.builder` — so whenever swiping to Lyrics mid-song or seeking forward left the active row offscreen (`ctx == null`), auto-scroll aborted permanently until manual scroll.
+  2. `LyricsService.resolveLyricsForSong` stopped early if plain un-timed `song.lyrics` was cached, never upgrading offline tracks to true synced LRC; `/api/search` ignored track duration mismatch; and `parseLines` dropped `[offset:ms]` tags and multi-timestamp lines (`[00:20.00][01:30.00] Chorus`), stretching plain-text Auto-Sync up to `9s/line` on long songs.
+- **Solution**:
+  - Added offscreen `ScrollController` jump fallback before centering with `Scrollable.ensureVisible` (`220ms`) and reset scroll lock on page swipe.
+  - Upgraded `LyricsService` to preserve LRC upgrades over cached plain text, score LRCLIB search results by closest `duration` (`<= 18s`), parse `[offset:ms]` + multi-timestamp choruses chronologically, pace plain Auto-Sync realistically by word count (`1.8s–4.8s/line`) with `+150ms` visual lead, and added persistent per-song `-0.5s` / `+0.5s` Live Sync nudge controls in `PlayerScreen` & `SyncedLyricsSheet`.
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced

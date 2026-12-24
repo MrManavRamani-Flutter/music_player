@@ -38,6 +38,7 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
   String? _rawLyrics;
   bool _loading = true;
   int _lastAutoScrolledIdx = -1;
+  int _syncOffsetMs = 0;
 
   GlobalKey _keyForLine(int idx) =>
       _lineKeys.putIfAbsent(idx, GlobalKey.new);
@@ -56,8 +57,13 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
 
   Future<void> _loadInitialLyrics() async {
     setState(() => _loading = true);
-    final raw = await LyricsService.instance.resolveLyricsForSong(widget.song);
+    final results = await Future.wait([
+      LyricsService.instance.resolveLyricsForSong(widget.song),
+      LyricsService.instance.getOffsetMsForSong(widget.song),
+    ]);
     if (!mounted) return;
+    final raw = results[0] as String?;
+    final offsetMs = results[1] as int;
     if (raw != null && raw.isNotEmpty) {
       context.read<LibraryProvider>().saveSongLyrics(widget.song, raw);
     }
@@ -65,21 +71,46 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
     _lastAutoScrolledIdx = -1;
     setState(() {
       _rawLyrics = raw;
+      _syncOffsetMs = offsetMs;
       _loading = false;
     });
   }
 
-  void _maybeAutoScroll(int activeIdx) {
+  Future<void> _nudgeSyncOffset(int deltaMs) async {
+    final next = deltaMs == 0 ? 0 : (_syncOffsetMs + deltaMs).clamp(-10000, 10000);
+    setState(() {
+      _syncOffsetMs = next;
+      _lastAutoScrolledIdx = -1;
+    });
+    await LyricsService.instance.setOffsetMsForSong(widget.song, next);
+  }
+
+  void _maybeAutoScroll(int activeIdx, int totalLines) {
     if (activeIdx < 0 || activeIdx == _lastAutoScrolledIdx) return;
-    _lastAutoScrolledIdx = activeIdx;
     final ctx = _lineKeys[activeIdx]?.currentContext;
     if (ctx != null) {
+      _lastAutoScrolledIdx = activeIdx;
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.35,
-        duration: const Duration(milliseconds: 350),
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
+      return;
+    }
+
+    if (_scrollCtrl.hasClients && totalLines > 0) {
+      final pos = _scrollCtrl.position;
+      final avgExtent = ((pos.maxScrollExtent + pos.viewportDimension) / totalLines)
+          .clamp(40.0, 96.0);
+      final targetOffset =
+          (activeIdx * avgExtent - pos.viewportDimension * 0.34).clamp(
+            0.0,
+            pos.maxScrollExtent,
+          );
+      if ((pos.pixels - targetOffset).abs() > 24) {
+        _scrollCtrl.jumpTo(targetOffset);
+      }
     }
   }
 
@@ -177,7 +208,83 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                       }
                     },
                   ),
-                if (hasTimestamps && isCurrentSong)
+              ],
+            ),
+            if (hasTimestamps && isCurrentSong) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => _nudgeSyncOffset(-500),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              '-0.5s',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: _syncOffsetMs != 0
+                              ? () => _nudgeSyncOffset(0)
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            child: Text(
+                              _syncOffsetMs == 0
+                                  ? 'Sync'
+                                  : '${_syncOffsetMs > 0 ? '+' : ''}${(_syncOffsetMs / 1000).toStringAsFixed(1)}s',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: _syncOffsetMs != 0
+                                    ? Colors.amberAccent
+                                    : Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => _nudgeSyncOffset(500),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              '+0.5s',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -207,8 +314,9 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                       ),
                     ),
                   ),
-              ],
-            ),
+                ],
+              ),
+            ],
 
             const Divider(color: Colors.white12, height: 18),
 
@@ -235,13 +343,17 @@ class _SyncedLyricsSheetBodyState extends State<_SyncedLyricsSheetBody> {
                           ? player.audio.positionStream
                           : const Stream.empty(),
                       builder: (context, snap) {
-                        final pos = snap.data ?? Duration.zero;
+                        final pos = snap.data ?? player.displayPosition;
                         final activeIdx = (hasTimestamps && isCurrentSong)
-                            ? LyricsService.instance.activeLineIndex(lines, pos)
+                            ? LyricsService.instance.activeLineIndex(
+                                lines,
+                                pos,
+                                syncOffsetMs: _syncOffsetMs,
+                              )
                             : -1;
                         if (activeIdx >= 0) {
                           WidgetsBinding.instance.addPostFrameCallback(
-                            (_) => _maybeAutoScroll(activeIdx),
+                            (_) => _maybeAutoScroll(activeIdx, lines.length),
                           );
                         }
 
