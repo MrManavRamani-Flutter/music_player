@@ -155,6 +155,11 @@ This document records every technical issue encountered in this repository along
 - **Root Cause**: `audio_service` resolves `@drawable/audio_service_*` media control icons at runtime via `getResources().getIdentifier(...)`. Android R8 resource shrinking in release builds removed unreferenced `audio_service_*` PNG drawables, causing `PlaybackStateCompat.CustomAction` and lock-screen/Bluetooth media notifications to fail on Android 13–15.
 - **Solution**: Added `android/app/src/main/res/raw/keep.xml` (`tools:keep="@drawable/audio_service_*,@drawable/ic_notification,@mipmap/ic_launcher,@mipmap/launcher_icon"`) to preserve all media control and launcher icons in R8 release builds.
 
+### Issue H: Download CDN `404` / URL Mismatch Corruption, Java Deprecation & Release Keystore Config
+- **Download `404` / `.mp3.part` Mismatch**: Single-bitrate download failed on HTTP `404`/`403` CDN links without trying lower bitrates (`160`/`96`) or refreshing via `getSongById`, and resuming partial bytes onto a fallback bitrate URL risked file corruption. **Solution**: Added `Song.audioCandidatesFor(...)`, multi-candidate + `getSongById` download retry in `DownloadService.downloadSongComplete`, and `'url'` verification in `.mp3.part.meta`.
+- **Android Java Deprecation Note (`setSpeakerphoneOn`)**: Calling legacy `AudioManager` speakerphone APIs unconditionally on Android 12+ (`API 31+`) produced `javac` deprecation notes. **Solution**: Isolated legacy speaker fallback to `@SuppressWarnings("deprecation") applyLegacyRouteFallback` only when `SDK_INT < Build.VERSION_CODES.S` in `MainActivity.java`.
+- **Play Store Release Signing**: Hardcoded debug signing in `android/app/build.gradle.kts` replaced with conditional `android/key.properties` loading (`android/key.properties.example` provided; cleanly falls back to debug signing when `key.properties` is absent so CI/local sideloading never breaks).
+
 ---
 
 ## 6. Features Added vs. Removed / Replaced
@@ -171,7 +176,7 @@ This document records every technical issue encountered in this repository along
 - Top 25 trending background offline sync (auto-pauses on custom user search and resumes cleanly).
 - Hardware AirPods / Buds Next, Previous, Volume sync (`setAudioSources` + `MPVolumeView` / `AudioManager`), multi-device Audio Output selector, background lock-screen playback, and smart CallKit / AudioFocus call auto-pause & auto-resume.
 - **Auto-Fetched Original Synced Karaoke Lyrics (`LyricsService` via `LRCLIB` + JioSaavn)**: Displays authentic original lyrics cleanly with real-time neon fill (`ShaderMask`), automatic synthetic beat timings (`AUTO SYNC`) for plain-text lyrics without timestamps, `GlobalKey` auto-scroll centering, tap-to-seek, and 1-tap **Copy Lyrics**.
-- **Ear Care & Soft Sound Mode**: Soft gain profile (`0.78`), 840ms smooth fade-in on play/resume, automatic Bluetooth/wired headphone safe volume cap (`45%–100%` in Settings), and Android hardware EQ high-frequency softening (`>= 3.5 kHz` at `-4 dB`).
+- **Ear Care & Soft Sound Mode**: Soft gain profile (`0.78`), smooth `240ms` soft fade-in on play/resume, automatic Bluetooth/wired headphone safe volume cap (`45%–100%` in Settings), and Android hardware EQ high-frequency softening (`>= 3.5 kHz` at `-4 dB`).
 - **Responsive Landscape UI & Auto-Hide Side Nav Pill**: 3-column full-height rotated layout (`Left Header Rail | Middle Content | Right Nav Rail`) in `HomeScreen`, 2-column Lyrics & Player Studios in `PlayerScreen`, automatic scroll-triggered collapse of Nav into a tappable right-edge Side Floating Pill, dynamic tab bottom padding via `ThemeProvider.navCollapsed`, `SmartMarqueeText`, and batched `DownloadService.repairMissingOfflineAssets` thumbnail/metadata backfill.
 - **Smart Sleep Timer & Playback Speed (`SleepSpeedSheet`)**: Countdown timers (`10m`–`60m` or `End of Track`) with 3-second fade-out before pausing + `0.75x`–`1.5x` speed control.
 - **Drag-and-Drop Queue Reordering & Long-Press Song Actions**: `ReorderableListView` queue sheet (`PlayerProvider.moveQueueItem`), `Play Next` (`enqueueNext`), and `SongActionsSheet`.

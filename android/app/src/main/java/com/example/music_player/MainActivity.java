@@ -155,6 +155,19 @@ public class MainActivity extends AudioServiceActivity {
         am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
     }
 
+    @SuppressWarnings("deprecation")
+    private void applyLegacyRouteFallback(AudioManager audioManager, boolean speaker) {
+        if (speaker) {
+            audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            audioManager.stopBluetoothSco();
+            audioManager.setBluetoothScoOn(false);
+            audioManager.setSpeakerphoneOn(true);
+        } else {
+            audioManager.setSpeakerphoneOn(false);
+            audioManager.setMode(AudioManager.MODE_NORMAL);
+        }
+    }
+
     private void applyAndroidRoute(AudioManager audioManager, String mode, String deviceId) {
         if (audioManager == null) return;
 
@@ -166,11 +179,10 @@ public class MainActivity extends AudioServiceActivity {
                         break;
                     }
                 }
+                audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            } else {
+                applyLegacyRouteFallback(audioManager, true);
             }
-            audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
-            audioManager.stopBluetoothSco();
-            audioManager.setBluetoothScoOn(false);
-            audioManager.setSpeakerphoneOn(true);
             speakerOverrideApplied = true;
             return;
         }
@@ -187,11 +199,11 @@ public class MainActivity extends AudioServiceActivity {
             }
             if (speakerOverrideApplied) {
                 audioManager.clearCommunicationDevice();
+                audioManager.setMode(AudioManager.MODE_NORMAL);
+                speakerOverrideApplied = false;
             }
-        }
-        if (speakerOverrideApplied) {
-            audioManager.setSpeakerphoneOn(false);
-            audioManager.setMode(AudioManager.MODE_NORMAL);
+        } else if (speakerOverrideApplied) {
+            applyLegacyRouteFallback(audioManager, false);
             speakerOverrideApplied = false;
         }
     }

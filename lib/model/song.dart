@@ -327,6 +327,23 @@ class Song {
     return preferred.url.isNotEmpty ? preferred.url : null;
   }
 
+  /// Ordered unique audio URLs: preferred quality first, then descending fallback bitrates.
+  List<String> audioCandidatesFor({String preferredQuality = '320'}) {
+    final out = <String>[];
+    void addIfValid(String? u) {
+      if (u != null && u.trim().isNotEmpty && !out.contains(u.trim())) {
+        out.add(u.trim());
+      }
+    }
+
+    addIfValid(bestAudioFor(preferredQuality));
+    for (final d in downloadUrls.reversed) {
+      addIfValid(d.url);
+    }
+    addIfValid(url);
+    return out;
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,

@@ -476,6 +476,19 @@ class DownloadService {
     int existingBytes = 0;
     if (await partFile.exists()) {
       existingBytes = await partFile.length();
+      // Only resume partial bytes if `.part.meta` matches the same URL (avoids mixing bitrates).
+      if (existingBytes > 0 && await metaFile.exists()) {
+        try {
+          final metaRaw = await metaFile.readAsString();
+          final decoded = jsonDecode(metaRaw);
+          if (decoded is Map &&
+              decoded['url'] is String &&
+              (decoded['url'] as String).isNotEmpty &&
+              decoded['url'] != audioUrl) {
+            existingBytes = 0;
+          }
+        } catch (_) {}
+      }
     }
 
     final headers = <String, dynamic>{};
@@ -509,7 +522,9 @@ class DownloadService {
     final int totalBytes = _parseTotalFromHeaders(response.headers, baseOffset);
 
     if (totalBytes > 0) {
-      await metaFile.writeAsString(jsonEncode({'totalBytes': totalBytes}));
+      await metaFile.writeAsString(
+        jsonEncode({'totalBytes': totalBytes, 'url': audioUrl}),
+      );
     }
 
     if (baseOffset > 0 && totalBytes > 0) {
@@ -568,7 +583,8 @@ class DownloadService {
     final existingIdx = catalog.indexWhere(
       (s) =>
           (song.id.isNotEmpty && s.id == song.id) ||
-          sanitizeFileName(s.name).toLowerCase() == safeNameKey,
+          ((s.id.isEmpty || s.id.contains('/') || song.id.isEmpty) &&
+              sanitizeFileName(s.name).toLowerCase() == safeNameKey),
     );
 
     if (existingIdx != -1) {
@@ -612,51 +628,87 @@ class DownloadService {
       return existing;
     }
 
-    final audioUrl = song.bestAudio;
-    if (audioUrl == null || audioUrl.trim().isEmpty) return null;
+    var effectiveSong = song;
+    var candidates = effectiveSong.audioCandidatesFor();
+    if (candidates.isEmpty && effectiveSong.id.isNotEmpty) {
+      final refreshed = await _refreshSongDetails(effectiveSong.id);
+      if (refreshed != null) {
+        effectiveSong = refreshed;
+        candidates = effectiveSong.audioCandidatesFor();
+      }
+    }
+    if (candidates.isEmpty) return null;
 
     try {
       final folder = await getMusicDirectory();
-      final safeName = sanitizeFileName(song.name);
+      final safeName = sanitizeFileName(effectiveSong.name);
       var savePath = '${folder.path}/$safeName.mp3';
-      if (song.id.isNotEmpty) {
+      if (effectiveSong.id.isNotEmpty) {
         final occupiedByOther = catalog.any(
-          (s) => s.localPath == savePath && s.id.isNotEmpty && s.id != song.id,
+          (s) =>
+              s.localPath == savePath &&
+              s.id.isNotEmpty &&
+              s.id != effectiveSong.id,
         );
         if (occupiedByOther) {
-          final shortId = sanitizeFileName(song.id);
+          final shortId = sanitizeFileName(effectiveSong.id);
           savePath = '${folder.path}/${safeName}_$shortId.mp3';
         }
       }
 
-      await _downloadWithResume(
-        audioUrl,
+      var downloadedOk = await _tryDownloadFromCandidates(
+        candidates,
         savePath,
         onProgress: onProgress,
         cancelToken: cancelToken,
       );
 
-      if (cancelToken?.isCancelled ?? false) {
+      // If cached CDN URLs returned 403/404, fetch fresh track URLs by ID and retry
+      if (!downloadedOk &&
+          !(cancelToken?.isCancelled ?? false) &&
+          effectiveSong.id.isNotEmpty) {
+        final refreshed = await _refreshSongDetails(effectiveSong.id);
+        if (refreshed != null) {
+          effectiveSong = refreshed;
+          final freshUrls = refreshed
+              .audioCandidatesFor()
+              .where((u) => !candidates.contains(u))
+              .toList();
+          if (freshUrls.isNotEmpty) {
+            downloadedOk = await _tryDownloadFromCandidates(
+              freshUrls,
+              savePath,
+              onProgress: onProgress,
+              cancelToken: cancelToken,
+            );
+          }
+        }
+      }
+
+      if (!downloadedOk || (cancelToken?.isCancelled ?? false)) {
         return null;
       }
 
       final thumbFuture = downloadThumbnail(
-        song.bestImage,
-        song.id.isNotEmpty ? song.id : safeName,
-        fallbackImages: song.images,
+        effectiveSong.bestImage,
+        effectiveSong.id.isNotEmpty ? effectiveSong.id : safeName,
+        fallbackImages: effectiveSong.images,
       );
-      final lyricsFuture = LyricsService.instance.resolveLyricsForSong(song);
+      final lyricsFuture = LyricsService.instance.resolveLyricsForSong(
+        effectiveSong,
+      );
 
       final results = await Future.wait([thumbFuture, lyricsFuture]);
       final thumbPath = results[0];
       final lyricsText = results[1];
 
-      final savedSong = song.copyWith(
+      final savedSong = effectiveSong.copyWith(
         localPath: savePath,
         localImagePath: thumbPath,
         lyrics: lyricsText,
         hasLyrics:
-            song.hasLyrics || (lyricsText != null && lyricsText.isNotEmpty),
+            effectiveSong.hasLyrics ||
+            (lyricsText != null && lyricsText.isNotEmpty),
       );
 
       catalog.removeWhere(
@@ -679,6 +731,49 @@ class DownloadService {
       debugPrint('Download error: $e');
       return null;
     }
+  }
+
+  static Future<Song?> _refreshSongDetails(String songId) async {
+    try {
+      final res = await ApiService.instance
+          .getSongById(songId)
+          .timeout(const Duration(seconds: 6));
+      final rawData = res.value?['data'];
+      Map<String, dynamic>? map;
+      if (rawData is List && rawData.isNotEmpty && rawData.first is Map) {
+        map = Map<String, dynamic>.from(rawData.first as Map);
+      } else if (rawData is Map) {
+        map = Map<String, dynamic>.from(rawData);
+      }
+      if (map != null) return Song.fromJson(map);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool> _tryDownloadFromCandidates(
+    List<String> urls,
+    String savePath, {
+    void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    for (final url in urls) {
+      if (cancelToken?.isCancelled ?? false) return false;
+      try {
+        await _downloadWithResume(
+          url,
+          savePath,
+          onProgress: onProgress,
+          cancelToken: cancelToken,
+        );
+        return true;
+      } on DioException catch (e) {
+        if (CancelToken.isCancel(e)) rethrow;
+        debugPrint('Download candidate failed (${e.response?.statusCode}): $url');
+      } catch (e) {
+        debugPrint('Download candidate failed: $e');
+      }
+    }
+    return false;
   }
 
   static Future<String?> downloadSong(

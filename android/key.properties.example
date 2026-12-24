@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (ignored by git) when signing for Google Play Store.
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=/absolute/path/to/upload-keystore.jks
+
